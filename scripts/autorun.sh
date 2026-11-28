@@ -102,9 +102,9 @@ cat > "$CONFIG_PATH" << JSON
           "xver": 0,
           "serverNames": [
             "playstation.net",
+            "ekb.eg",
             "www.snapchat.com",
-            "netflix.com",
-            "ekb.eg"
+            "c.whatsapp.net"
           ],
           "privateKey": "${PRIVATE_KEY}",
           "shortIds": [""]
