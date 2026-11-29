@@ -104,6 +104,7 @@ cat > "$CONFIG_PATH" << JSON
             "playstation.net",
             "ekb.eg",
             "www.snapchat.com",
+            "x.com",
             "c.whatsapp.net"
           ],
           "privateKey": "${PRIVATE_KEY}",
