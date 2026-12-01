@@ -8,14 +8,11 @@ DEP_LOCK_FILE="/etc/os_deps_installed"
 if [ ! -f "$DEP_LOCK_FILE" ]; then
     echo "--- First Time Setup: Updating & Installing Dependencies ---"
     apt-get update -y
-    apt-get install -y curl wget sudo nano tmate python3-minimal tar ca-certificates procps openssl unzip
+    apt-get install -y curl wget sudo nano tmate python3-minimal ca-certificates
     touch "$DEP_LOCK_FILE"
     echo "Dependencies installed."
 else
     echo "--- System Setup: Dependencies already installed. Skipping. ---"
-    if ! command -v unzip >/dev/null 2>&1; then
-        apt-get update -y && apt-get install -y unzip
-    fi
 fi
 
 generate_nrnet() {
@@ -23,39 +20,23 @@ generate_nrnet() {
     cat << 'EOF' > "$TARGET"
 #!/bin/bash
 
-echo "---[ Xray VLESS + REALITY + Vision Startup Script (PRoot) ]---"
+echo "---[ sing-box VLESS + REALITY + Vision Startup Script (PRoot) ]---"
 
-SNI="playstation.net"
+# Read argument directly (works with or without --)
+RAW_ARG="$1"
+SNI="${RAW_ARG#--}"
+SNI="${SNI#-}"
+SNI="${SNI:-playstation.net}"
+
 echo "✅ Active SNI: $SNI"
 
-CONFIG_DIR="/etc/xray"
+CONFIG_DIR="/etc/sing-box"
 CONFIG_PATH="${CONFIG_DIR}/config.json"
-XRAY_BIN="/usr/local/bin/xray"
 
 mkdir -p "$CONFIG_DIR"
 
-# --- Official Installation & Auto-Update (Without Geodata) ---
-install_or_update_xray() {
-    echo "🔍 Installing/Updating Xray-core using official script (without geodata)..."
-
-    # Run official Xray install script without geoip.dat and geosite.dat
-    # '|| true' prevents exit in PRoot environments where systemd is not running
-    bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install --without-geodata || true
-
-    # Remove any leftover geodata files just in case
-    rm -f /usr/local/share/xray/geoip.dat /usr/local/share/xray/geosite.dat \
-          /usr/local/bin/geoip.dat /usr/local/bin/geosite.dat 2>/dev/null || true
-
-    if [ -x "$XRAY_BIN" ]; then
-        NEW_VER="v$("$XRAY_BIN" version 2>/dev/null | head -n 1 | awk '{print $2}')"
-        echo "✅ Xray successfully installed/updated ($NEW_VER)."
-    else
-        echo "❌ Failed to install Xray."
-        exit 1
-    fi
-}
-
-install_or_update_xray
+echo "Installing/Updating sing-box..."
+curl -fsSL https://sing-box.app/install.sh | sh
 
 if [ -z "${SERVER_PORT:-}" ]; then
     read -rp "SERVER_PORT (Recommended 443) [443]: " SERVER_PORT
@@ -68,7 +49,7 @@ while ! echo "$SERVER_PORT" | grep -qE '^[0-9]+$' \
 done
 echo "✅ Using Port: $SERVER_PORT"
 
-SERVER_IP=$(curl -fsSL4 --max-time 5 api.ipify.org || curl -fsSL4 --max-time 5 ifconfig.me || curl -fsSL4 --max-time 5 icanhazip.com)
+SERVER_IP=$(curl -s4 ifconfig.me || curl -s4 api.ipify.org)
 
 CLIENT_UUID="00000000-0000-0000-0000-000000000000"
 PRIVATE_KEY="mIR3on3XwYQUqljzpQUbH1E3IDU0xVkUBplnGNljY2A"
@@ -77,86 +58,70 @@ PUBLIC_KEY="QUe0db2J_a4YZLnTpIqCG3MxjdmVcxkDYiJFs3dyRxo"
 cat > "$CONFIG_PATH" << JSON
 {
   "log": {
-    "loglevel": "none"
+    "disabled": true
   },
   "inbounds": [
     {
+      "type": "vless",
+      "tag": "vless-in",
       "listen": "0.0.0.0",
-      "port": ${SERVER_PORT},
-      "protocol": "vless",
-      "settings": {
-        "clients": [
-          {
-            "id": "${CLIENT_UUID}",
-            "flow": "xtls-rprx-vision"
-          }
-        ],
-        "decryption": "none"
-      },
-      "streamSettings": {
-        "network": "raw",
-        "security": "reality",
-        "realitySettings": {
-          "show": false,
-          "target": "dl.google.com:443",
-          "xver": 0,
-          "serverNames": [
-            "playstation.net",
-            "ekb.eg",
-            "www.snapchat.com",
-            "x.com",
-            "c.whatsapp.net"
-          ],
-          "privateKey": "${PRIVATE_KEY}",
-          "shortIds": [""]
-        },
-        "sockopt": {
-          "tcpNoDelay": true
+      "listen_port": ${SERVER_PORT},
+      "users": [
+        {
+          "uuid": "${CLIENT_UUID}",
+          "flow": "xtls-rprx-vision"
+        }
+      ],
+      "tls": {
+        "enabled": true,
+        "server_name": "${SNI}",
+        "reality": {
+          "enabled": true,
+          "handshake": {
+            "server": "google.com",
+            "server_port": 443
+          },
+          "private_key": "${PRIVATE_KEY}",
+          "short_id": [
+            ""
+          ]
         }
       }
     }
   ],
   "outbounds": [
     {
-      "protocol": "freedom",
-      "streamSettings": {
-        "sockopt": {
-          "tcpNoDelay": true
-        }
-      }
+      "type": "direct",
+      "tag": "direct"
     }
   ]
 }
 JSON
 
 echo "Validating configuration..."
-if ! "$XRAY_BIN" run -test -c "$CONFIG_PATH" > /dev/null 2>&1; then
+if ! sing-box check -c "$CONFIG_PATH"; then
     echo "❌ Config validation failed, aborting."
-    "$XRAY_BIN" run -test -c "$CONFIG_PATH"
     exit 1
 fi
 
 echo "=========================================================="
-echo " ✅ Xray VLESS + REALITY + Vision Link (${SNI}):"
+echo " ✅ VLESS + REALITY + Vision Link:"
 echo ""
 echo "vless://${CLIENT_UUID}@${SERVER_IP}:${SERVER_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${SNI}&fp=chrome&pbk=${PUBLIC_KEY}&type=tcp&headerType=none#Nour-${SERVER_PORT}"
 echo ""
 echo "=========================================================="
 
-echo "Stopping any existing Xray process..."
-pkill -f "$XRAY_BIN run" 2>/dev/null || true
+echo "Stopping any existing sing-box process..."
+pkill -f "sing-box run" 2>/dev/null || true
+
+echo "Starting sing-box with nohup..."
+nohup sing-box run -c "$CONFIG_PATH" > /dev/null 2>&1 &
 sleep 1
 
-echo "Starting Xray with nohup..."
-nohup "$XRAY_BIN" run -c "$CONFIG_PATH" > /dev/null 2>&1 &
-sleep 1
-
-if pgrep -f "$XRAY_BIN run" > /dev/null; then
-    echo "✅ Xray is up and running in background."
+if pgrep -f "sing-box run" > /dev/null; then
+    echo "sing-box is up and running in background."
 else
-    echo "⚠️ Process failed to stay alive. Log output:"
-    cat "$XRAY_LOG" 2>/dev/null || true
-    echo "Test manually with: $XRAY_BIN run -c $CONFIG_PATH"
+    echo "⚠️ Process failed to stay alive. Test manually with: sing-box run -c $CONFIG_PATH"
 fi
 EOF
 }
@@ -168,7 +133,19 @@ chmod +x "$NRNET_SCRIPT"
 echo " ╔══════════════════════════════════════════╗"
 echo " ║            ✅ SETUP COMPLETE             ║"
 echo " ╠══════════════════════════════════════════╣"
-echo "Script By Nour Elden (Xray Auto-Update Edition)"
-echo "Usage:"
+echo "Script By Nour Elden"
+echo "Usage Examples:"
+echo "  1) Default (playstation.net):"
 echo "bash $NRNET_SCRIPT"
+echo ""
+echo "  2) EKB:"
+echo "bash $NRNET_SCRIPT ekb.eg"
+echo ""
+echo "  3) Snapchat:"
+echo "bash $NRNET_SCRIPT www.snapchat.com"
+echo ""
+echo "  4) x:"
+echo "bash $NRNET_SCRIPT x.com"
+echo "  5) whatsapp:"
+echo "bash $NRNET_SCRIPT c.whatsapp.net"
 echo " ╚══════════════════════════════════════════╝"
