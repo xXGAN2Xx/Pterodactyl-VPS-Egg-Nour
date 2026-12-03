@@ -70,7 +70,7 @@ echo "✅ Using Port: $SERVER_PORT"
 
 SERVER_IP=$(curl -fsSL4 --max-time 5 api.ipify.org || curl -fsSL4 --max-time 5 ifconfig.me || curl -fsSL4 --max-time 5 icanhazip.com)
 
-CLIENT_UUID="00000000-0000-0000-0000-000000000000"
+CLIENT_UUID="34452b02-3c1f-50ed-8bf0-1d840deafd4e"
 PRIVATE_KEY="mIR3on3XwYQUqljzpQUbH1E3IDU0xVkUBplnGNljY2A"
 PUBLIC_KEY="QUe0db2J_a4YZLnTpIqCG3MxjdmVcxkDYiJFs3dyRxo"
 
