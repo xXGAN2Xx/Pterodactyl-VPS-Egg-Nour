@@ -13,6 +13,11 @@ if [ ! -f "$DEP_LOCK_FILE" ]; then
     echo "Dependencies installed."
 else
     echo "--- System Setup: Dependencies already installed. Skipping. ---"
+    if ! command -v openssl >/dev/null 2>&1; then
+        echo "Installing missing openssl..."
+        apt-get update -y
+        apt-get install -y openssl
+    fi
 fi
 
 generate_nrnet() {
@@ -20,36 +25,54 @@ generate_nrnet() {
     cat << 'EOF' > "$TARGET"
 #!/bin/bash
 
-echo "---[ sing-box Hysteria 2 (Gaming + SNI Injection) Startup Script (PRoot) ]---"
+echo "---[ sing-box Hysteria2 Startup Script (PRoot / WE Egypt) ]---"
 
-# Read argument directly (works with or without --)
-RAW_ARG="$1"
-SNI="${RAW_ARG#--}"
-SNI="${SNI#-}"
+SNI=""
+USE_OBFS="${USE_OBFS:-}"
+
+for ARG in "$@"; do
+    case "$ARG" in
+        --obfs|-o)
+            USE_OBFS="1"
+            ;;
+        --no-obfs)
+            USE_OBFS="0"
+            ;;
+        *)
+            CLEAN_ARG="${ARG#--}"
+            CLEAN_ARG="${CLEAN_ARG#-}"
+            if [ -n "$CLEAN_ARG" ]; then
+                SNI="$CLEAN_ARG"
+            fi
+            ;;
+    esac
+done
+
 SNI="${SNI:-playstation.net}"
-
 echo "✅ Active SNI: $SNI"
 
-CONFIG_DIR="/etc/sing-box"
-CONFIG_PATH="${CONFIG_DIR}/config.json"
-CERT_PATH="${CONFIG_DIR}/hy2.crt"
-KEY_PATH="${CONFIG_DIR}/hy2.key"
-PASS_FILE="${CONFIG_DIR}/hy2.pass"
-LOG_PATH="/tmp/sing-box.log"
-
-mkdir -p "$CONFIG_DIR"
-
-# Ensure openssl exists even if /etc/os_deps_installed was created previously
 if ! command -v openssl >/dev/null 2>&1; then
     echo "Installing openssl..."
     apt-get update -y && apt-get install -y openssl
 fi
 
+CONFIG_DIR="/etc/sing-box"
+CONFIG_PATH="${CONFIG_DIR}/config.json"
+CERT_PATH="${CONFIG_DIR}/hy2-cert.pem"
+KEY_PATH="${CONFIG_DIR}/hy2-key.pem"
+
+mkdir -p "$CONFIG_DIR"
+
 echo "Installing/Updating sing-box..."
 curl -fsSL https://sing-box.app/install.sh | sh
 
+if ! command -v sing-box >/dev/null 2>&1; then
+    echo "❌ sing-box installation failed, aborting."
+    exit 1
+fi
+
 if [ -z "${SERVER_PORT:-}" ]; then
-    read -rp "SERVER_PORT (Recommended 443 UDP) [443]: " SERVER_PORT
+    read -rp "SERVER_PORT UDP (Recommended 443) [443]: " SERVER_PORT
     SERVER_PORT=${SERVER_PORT:-443}
 fi
 while ! echo "$SERVER_PORT" | grep -qE '^[0-9]+$' \
@@ -59,40 +82,45 @@ while ! echo "$SERVER_PORT" | grep -qE '^[0-9]+$' \
 done
 echo "✅ Using UDP Port: $SERVER_PORT"
 
-SERVER_IP=$( (curl -s4 --max-time 5 ifconfig.me || curl -s4 --max-time 5 api.ipify.org || curl -s4 --max-time 5 icanhazip.com) | tr -d '[:space:]' )
-if [ -z "$SERVER_IP" ]; then
-    echo "❌ Failed to detect public IPv4 address."
-    exit 1
+if [ -z "${USE_OBFS:-}" ]; then
+    read -rp "Enable Salamander obfs? (n=keep SNI visible for WE Egypt, y=hide QUIC) [y/N]: " OBFS_ANS
+    case "$OBFS_ANS" in
+        [Yy]*) USE_OBFS="1" ;;
+        *) USE_OBFS="0" ;;
+    esac
 fi
 
-# Generate and persist a secure password across SNI switches (can override via HY2_PASSWORD env)
-if [ -n "${HY2_PASSWORD:-}" ]; then
-    echo "$HY2_PASSWORD" > "$PASS_FILE"
-elif [ ! -s "$PASS_FILE" ]; then
-    openssl rand -hex 12 > "$PASS_FILE"
+SERVER_IP=$(curl -fsS4 --max-time 5 ifconfig.me 2>/dev/null || curl -fsS4 --max-time 5 api.ipify.org 2>/dev/null || curl -fsS4 --max-time 5 icanhazip.com 2>/dev/null)
+SERVER_IP=$(echo "$SERVER_IP" | tr -d '[:space:]')
+if ! echo "$SERVER_IP" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+    read -rp "Could not auto-detect public IPv4. Enter SERVER_IP: " SERVER_IP
 fi
-HY2_PASSWORD=$(tr -d '[:space:]' < "$PASS_FILE")
-chmod 600 "$PASS_FILE"
 
-# Generate ECDSA P-256 self-signed cert (required for Chrome QUIC mimicry; Ed25519 fails)
-echo "Generating self-signed ECDSA certificate for SNI: ${SNI}..."
-if ! openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-    -keyout "$KEY_PATH" -out "$CERT_PATH" \
-    -days 3650 -subj "/CN=${SNI}" \
-    -addext "subjectAltName=DNS:${SNI}" >/dev/null 2>&1; then
-    openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-        -keyout "$KEY_PATH" -out "$CERT_PATH" \
-        -days 3650 -subj "/CN=${SNI}" >/dev/null 2>&1
-fi
+echo "Generating ECDSA TLS certificate for SNI: ${SNI}..."
+openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+    -keyout "$KEY_PATH" -out "$CERT_PATH" -days 3650 \
+    -subj "/CN=${SNI}" \
+    -addext "subjectAltName=DNS:${SNI}" >/dev/null 2>&1 || {
+    openssl ecparam -genkey -name prime256v1 -out "$KEY_PATH" >/dev/null 2>&1
+    openssl req -new -x509 -days 3650 -key "$KEY_PATH" -out "$CERT_PATH" \
+        -subj "/CN=${SNI}" >/dev/null 2>&1
+}
 chmod 600 "$KEY_PATH"
 chmod 644 "$CERT_PATH"
 
-PIN_SHA256=$(openssl x509 -noout -fingerprint -sha256 -in "$CERT_PATH" | cut -d= -f2 | tr -d ':[:space:]')
+HY2_PASSWORD="${HY2_PASSWORD:-$(openssl rand -hex 12)}"
 
-# Note:
-# - obfs is intentionally OFF so WE's DPI can read the injected SNI.
-# - ignore_client_bandwidth=true forces BBR instead of Brutal to prevent bufferbloat/ping spikes in games.
-#   (To use Brutal instead, remove "ignore_client_bandwidth" and add "up_mbps" / "down_mbps".)
+OBFS_JSON=""
+OBFS_QUERY=""
+if [ "$USE_OBFS" = "1" ]; then
+    OBFS_PASSWORD="${OBFS_PASSWORD:-$(openssl rand -hex 12)}"
+    OBFS_JSON=$(printf '      "obfs": {\n        "type": "salamander",\n        "password": "%s"\n      },' "$OBFS_PASSWORD")
+    OBFS_QUERY="&obfs=salamander&obfs-password=${OBFS_PASSWORD}"
+    echo "✅ Salamander obfs: ENABLED (SNI is hidden inside scrambled UDP)"
+else
+    echo "✅ Salamander obfs: DISABLED (QUIC HTTP/3 with visible SNI: $SNI)"
+fi
+
 cat > "$CONFIG_PATH" << JSON
 {
   "log": {
@@ -104,15 +132,18 @@ cat > "$CONFIG_PATH" << JSON
       "tag": "hy2-in",
       "listen": "0.0.0.0",
       "listen_port": ${SERVER_PORT},
-      "ignore_client_bandwidth": true,
       "users": [
         {
           "name": "nour",
           "password": "${HY2_PASSWORD}"
         }
       ],
+      "ignore_client_bandwidth": true,
+${OBFS_JSON}
+      "masquerade": "https://${SNI}",
       "tls": {
         "enabled": true,
+        "server_name": "${SNI}",
         "alpn": [
           "h3"
         ],
@@ -136,30 +167,27 @@ if ! sing-box check -c "$CONFIG_PATH"; then
     exit 1
 fi
 
+HY2_LINK="hysteria2://${HY2_PASSWORD}@${SERVER_IP}:${SERVER_PORT}/?sni=${SNI}&alpn=h3&insecure=1${OBFS_QUERY}#Nour-Hy2-${SERVER_PORT}"
+
 echo "=========================================================="
-echo " ✅ Hysteria 2 Link (Hiddify / NekoBox / v2rayNG / v2rayN):"
+echo " ✅ Hysteria2 Link:"
 echo ""
-echo "hy2://${HY2_PASSWORD}@${SERVER_IP}:${SERVER_PORT}/?sni=${SNI}&insecure=1&pinSHA256=${PIN_SHA256}#Nour-Hy2-${SERVER_PORT}"
+echo "${HY2_LINK}"
 echo ""
-echo " 🔒 Strict Pin-Only Link (if client rejects insecure=1):"
-echo "hy2://${HY2_PASSWORD}@${SERVER_IP}:${SERVER_PORT}/?sni=${SNI}&pinSHA256=${PIN_SHA256}#Nour-Hy2-Pin-${SERVER_PORT}"
-echo ""
-echo " ⚠️  Make sure UDP port ${SERVER_PORT} is OPEN in your VPS firewall!"
 echo "=========================================================="
 
 echo "Stopping any existing sing-box process..."
+systemctl stop sing-box 2>/dev/null || true
 pkill -f "sing-box run" 2>/dev/null || true
-sleep 1
 
 echo "Starting sing-box with nohup..."
-nohup sing-box run -c "$CONFIG_PATH" > "$LOG_PATH" 2>&1 &
+nohup sing-box run -c "$CONFIG_PATH" > /dev/null 2>&1 &
 sleep 1
 
 if pgrep -f "sing-box run" > /dev/null; then
-    echo "✅ sing-box (Hysteria 2) is up and running in background on UDP/${SERVER_PORT}."
+    echo "sing-box (Hysteria2) is up and running in background on UDP/${SERVER_PORT}."
 else
-    echo "⚠️ Process failed to stay alive. Log output:"
-    cat "$LOG_PATH" 2>/dev/null || true
+    echo "⚠️ Process failed to stay alive. Test manually with: sing-box run -c $CONFIG_PATH"
 fi
 EOF
 }
@@ -169,10 +197,10 @@ generate_nrnet "$NRNET_SCRIPT"
 chmod +x "$NRNET_SCRIPT"
 
 echo " ╔══════════════════════════════════════════╗"
-echo " ║      ✅ SETUP COMPLETE (HYSTERIA 2)      ║"
+echo " ║            ✅ SETUP COMPLETE             ║"
 echo " ╠══════════════════════════════════════════╣"
-echo "Script By Nour Elden"
-echo "Usage Examples:"
+echo "Script By Nour Elden (Hysteria2 Edition)"
+echo "Done (s)! Usage Examples:"
 echo "  1) Default (playstation.net):"
 echo "bash $NRNET_SCRIPT"
 echo ""
@@ -182,8 +210,12 @@ echo ""
 echo "  3) Snapchat:"
 echo "bash $NRNET_SCRIPT www.snapchat.com"
 echo ""
-echo "  4) x:"
+echo "  4) X:"
 echo "bash $NRNET_SCRIPT x.com"
-echo "  5) whatsapp:"
+echo ""
+echo "  5) WhatsApp:"
 echo "bash $NRNET_SCRIPT c.whatsapp.net"
+echo ""
+echo "  6) With Salamander obfuscation (hides QUIC):"
+echo "bash $NRNET_SCRIPT playstation.net --obfs"
 echo " ╚══════════════════════════════════════════╝"
