@@ -111,7 +111,8 @@ cat > "$CONFIG_PATH" << JSON
           "shortIds": [""]
         },
         "sockopt": {
-          "tcpNoDelay": true
+          "tcpNoDelay": true,
+          "tcpFastOpen": true
         }
       }
     }
@@ -121,7 +122,8 @@ cat > "$CONFIG_PATH" << JSON
       "protocol": "freedom",
       "streamSettings": {
         "sockopt": {
-          "tcpNoDelay": true
+          "tcpNoDelay": true,
+          "tcpFastOpen": true
         }
       }
     }
