@@ -112,7 +112,8 @@ cat > "$CONFIG_PATH" << JSON
         },
         "sockopt": {
           "tcpNoDelay": true,
-          "tcpFastOpen": true
+          "tcpFastOpen": true,
+          "tcpKeepAliveInterval": 30
         }
       }
     }
@@ -122,8 +123,9 @@ cat > "$CONFIG_PATH" << JSON
       "protocol": "freedom",
       "streamSettings": {
         "sockopt": {
+          "domainStrategy": "UseIPv4v6",
           "tcpNoDelay": true,
-          "tcpFastOpen": true
+          "tcpKeepAliveInterval": 30
         }
       }
     }
@@ -170,7 +172,7 @@ chmod +x "$NRNET_SCRIPT"
 echo " ╔══════════════════════════════════════════╗"
 echo " ║            ✅ SETUP COMPLETE             ║"
 echo " ╠══════════════════════════════════════════╣"
-echo "Script By Nour Elden (Xray Auto-Update Edition)"
+echo "Script By Nour Elden (Xray Edition)"
 echo "Done (s)! For help, type help"
 echo "Usage:"
 echo "bash $NRNET_SCRIPT"
