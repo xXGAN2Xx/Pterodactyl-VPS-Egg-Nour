@@ -8,14 +8,11 @@ DEP_LOCK_FILE="/etc/os_deps_installed"
 if [ ! -f "$DEP_LOCK_FILE" ]; then
     echo "--- First Time Setup: Updating & Installing Dependencies ---"
     apt-get update -y
-    apt-get install -y curl wget sudo nano tmate python3-minimal tar ca-certificates procps openssl unzip
+    apt-get install -y curl wget sudo nano tmate python3-minimal ca-certificates openssl
     touch "$DEP_LOCK_FILE"
     echo "Dependencies installed."
 else
     echo "--- System Setup: Dependencies already installed. Skipping. ---"
-    if ! command -v unzip >/dev/null 2>&1; then
-        apt-get update -y && apt-get install -y unzip
-    fi
 fi
 
 generate_nrnet() {
@@ -23,42 +20,36 @@ generate_nrnet() {
     cat << 'EOF' > "$TARGET"
 #!/bin/bash
 
-echo "---[ Xray VLESS + REALITY + Vision Startup Script (PRoot) ]---"
+echo "---[ sing-box Hysteria 2 (Gaming + SNI Injection) Startup Script (PRoot) ]---"
 
-SNI="playstation.net"
+# Read argument directly (works with or without --)
+RAW_ARG="$1"
+SNI="${RAW_ARG#--}"
+SNI="${SNI#-}"
+SNI="${SNI:-playstation.net}"
+
 echo "✅ Active SNI: $SNI"
 
-CONFIG_DIR="/etc/xray"
+CONFIG_DIR="/etc/sing-box"
 CONFIG_PATH="${CONFIG_DIR}/config.json"
-XRAY_BIN="/usr/local/bin/xray"
+CERT_PATH="${CONFIG_DIR}/hy2.crt"
+KEY_PATH="${CONFIG_DIR}/hy2.key"
+PASS_FILE="${CONFIG_DIR}/hy2.pass"
+LOG_PATH="/tmp/sing-box.log"
 
 mkdir -p "$CONFIG_DIR"
 
-# --- Official Installation & Auto-Update (Without Geodata) ---
-install_or_update_xray() {
-    echo "🔍 Installing/Updating Xray-core using official script (without geodata)..."
+# Ensure openssl exists even if /etc/os_deps_installed was created previously
+if ! command -v openssl >/dev/null 2>&1; then
+    echo "Installing openssl..."
+    apt-get update -y && apt-get install -y openssl
+fi
 
-    # Run official Xray install script without geoip.dat and geosite.dat
-    # '|| true' prevents exit in PRoot environments where systemd is not running
-    bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install --without-geodata || true
-
-    # Remove any leftover geodata files just in case
-    rm -f /usr/local/share/xray/geoip.dat /usr/local/share/xray/geosite.dat \
-          /usr/local/bin/geoip.dat /usr/local/bin/geosite.dat 2>/dev/null || true
-
-    if [ -x "$XRAY_BIN" ]; then
-        NEW_VER="v$("$XRAY_BIN" version 2>/dev/null | head -n 1 | awk '{print $2}')"
-        echo "✅ Xray successfully installed/updated ($NEW_VER)."
-    else
-        echo "❌ Failed to install Xray."
-        exit 1
-    fi
-}
-
-install_or_update_xray
+echo "Installing/Updating sing-box..."
+curl -fsSL https://sing-box.app/install.sh | sh
 
 if [ -z "${SERVER_PORT:-}" ]; then
-    read -rp "SERVER_PORT (Recommended 443) [443]: " SERVER_PORT
+    read -rp "SERVER_PORT (Recommended 443 UDP) [443]: " SERVER_PORT
     SERVER_PORT=${SERVER_PORT:-443}
 fi
 while ! echo "$SERVER_PORT" | grep -qE '^[0-9]+$' \
@@ -66,99 +57,109 @@ while ! echo "$SERVER_PORT" | grep -qE '^[0-9]+$' \
     echo "❌ Invalid port. Enter a number between 1 and 65535:"
     read -rp "SERVER_PORT: " SERVER_PORT
 done
-echo "✅ Using Port: $SERVER_PORT"
+echo "✅ Using UDP Port: $SERVER_PORT"
 
-SERVER_IP=$(curl -fsSL4 --max-time 5 api.ipify.org || curl -fsSL4 --max-time 5 ifconfig.me || curl -fsSL4 --max-time 5 icanhazip.com)
+SERVER_IP=$( (curl -s4 --max-time 5 ifconfig.me || curl -s4 --max-time 5 api.ipify.org || curl -s4 --max-time 5 icanhazip.com) | tr -d '[:space:]' )
+if [ -z "$SERVER_IP" ]; then
+    echo "❌ Failed to detect public IPv4 address."
+    exit 1
+fi
 
-CLIENT_UUID="00000000-0000-0000-0000-000000000000"
-PRIVATE_KEY="mIR3on3XwYQUqljzpQUbH1E3IDU0xVkUBplnGNljY2A"
-PUBLIC_KEY="QUe0db2J_a4YZLnTpIqCG3MxjdmVcxkDYiJFs3dyRxo"
+# Generate and persist a secure password across SNI switches (can override via HY2_PASSWORD env)
+if [ -n "${HY2_PASSWORD:-}" ]; then
+    echo "$HY2_PASSWORD" > "$PASS_FILE"
+elif [ ! -s "$PASS_FILE" ]; then
+    openssl rand -hex 12 > "$PASS_FILE"
+fi
+HY2_PASSWORD=$(tr -d '[:space:]' < "$PASS_FILE")
+chmod 600 "$PASS_FILE"
 
+# Generate ECDSA P-256 self-signed cert (required for Chrome QUIC mimicry; Ed25519 fails)
+echo "Generating self-signed ECDSA certificate for SNI: ${SNI}..."
+if ! openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+    -keyout "$KEY_PATH" -out "$CERT_PATH" \
+    -days 3650 -subj "/CN=${SNI}" \
+    -addext "subjectAltName=DNS:${SNI}" >/dev/null 2>&1; then
+    openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+        -keyout "$KEY_PATH" -out "$CERT_PATH" \
+        -days 3650 -subj "/CN=${SNI}" >/dev/null 2>&1
+fi
+chmod 600 "$KEY_PATH"
+chmod 644 "$CERT_PATH"
+
+PIN_SHA256=$(openssl x509 -noout -fingerprint -sha256 -in "$CERT_PATH" | cut -d= -f2 | tr -d ':[:space:]')
+
+# Note:
+# - obfs is intentionally OFF so WE's DPI can read the injected SNI.
+# - ignore_client_bandwidth=true forces BBR instead of Brutal to prevent bufferbloat/ping spikes in games.
+#   (To use Brutal instead, remove "ignore_client_bandwidth" and add "up_mbps" / "down_mbps".)
 cat > "$CONFIG_PATH" << JSON
 {
   "log": {
-    "loglevel": "none"
+    "disabled": true
   },
   "inbounds": [
     {
+      "type": "hysteria2",
+      "tag": "hy2-in",
       "listen": "0.0.0.0",
-      "port": ${SERVER_PORT},
-      "protocol": "vless",
-      "settings": {
-        "clients": [
-          {
-            "id": "${CLIENT_UUID}",
-            "flow": "xtls-rprx-vision"
-          }
-        ],
-        "decryption": "none"
-      },
-      "streamSettings": {
-        "network": "raw",
-        "security": "reality",
-        "realitySettings": {
-          "show": false,
-          "target": "dl.google.com:443",
-          "xver": 0,
-          "serverNames": [
-            "playstation.net",
-            "ekb.eg",
-            "www.snapchat.com",
-            "x.com",
-            "c.whatsapp.net"
-          ],
-          "privateKey": "${PRIVATE_KEY}",
-          "shortIds": [""]
-        },
-        "sockopt": {
-          "tcpNoDelay": true,
-          "tcpFastOpen": true
+      "listen_port": ${SERVER_PORT},
+      "ignore_client_bandwidth": true,
+      "users": [
+        {
+          "name": "nour",
+          "password": "${HY2_PASSWORD}"
         }
+      ],
+      "tls": {
+        "enabled": true,
+        "alpn": [
+          "h3"
+        ],
+        "certificate_path": "${CERT_PATH}",
+        "key_path": "${KEY_PATH}"
       }
     }
   ],
   "outbounds": [
     {
-      "protocol": "freedom",
-      "streamSettings": {
-        "sockopt": {
-          "tcpNoDelay": true,
-          "tcpFastOpen": true
-        }
-      }
+      "type": "direct",
+      "tag": "direct"
     }
   ]
 }
 JSON
 
 echo "Validating configuration..."
-if ! "$XRAY_BIN" run -test -c "$CONFIG_PATH" > /dev/null 2>&1; then
+if ! sing-box check -c "$CONFIG_PATH"; then
     echo "❌ Config validation failed, aborting."
-    "$XRAY_BIN" run -test -c "$CONFIG_PATH"
     exit 1
 fi
 
 echo "=========================================================="
-echo " ✅ Xray VLESS + REALITY + Vision Link (${SNI}):"
+echo " ✅ Hysteria 2 Link (Hiddify / NekoBox / v2rayNG / v2rayN):"
 echo ""
-echo "vless://${CLIENT_UUID}@${SERVER_IP}:${SERVER_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${SNI}&fp=chrome&pbk=${PUBLIC_KEY}&type=tcp&headerType=none#Nour-${SERVER_PORT}"
+echo "hy2://${HY2_PASSWORD}@${SERVER_IP}:${SERVER_PORT}/?sni=${SNI}&insecure=1&pinSHA256=${PIN_SHA256}#Nour-Hy2-${SERVER_PORT}"
 echo ""
+echo " 🔒 Strict Pin-Only Link (if client rejects insecure=1):"
+echo "hy2://${HY2_PASSWORD}@${SERVER_IP}:${SERVER_PORT}/?sni=${SNI}&pinSHA256=${PIN_SHA256}#Nour-Hy2-Pin-${SERVER_PORT}"
+echo ""
+echo " ⚠️  Make sure UDP port ${SERVER_PORT} is OPEN in your VPS firewall!"
 echo "=========================================================="
 
-echo "Stopping any existing Xray process..."
-pkill -f "$XRAY_BIN run" 2>/dev/null || true
+echo "Stopping any existing sing-box process..."
+pkill -f "sing-box run" 2>/dev/null || true
 sleep 1
 
-echo "Starting Xray with nohup..."
-nohup "$XRAY_BIN" run -c "$CONFIG_PATH" > /dev/null 2>&1 &
+echo "Starting sing-box with nohup..."
+nohup sing-box run -c "$CONFIG_PATH" > "$LOG_PATH" 2>&1 &
 sleep 1
 
-if pgrep -f "$XRAY_BIN run" > /dev/null; then
-    echo "✅ Xray is up and running in background."
+if pgrep -f "sing-box run" > /dev/null; then
+    echo "✅ sing-box (Hysteria 2) is up and running in background on UDP/${SERVER_PORT}."
 else
     echo "⚠️ Process failed to stay alive. Log output:"
-    cat "$XRAY_LOG" 2>/dev/null || true
-    echo "Test manually with: $XRAY_BIN run -c $CONFIG_PATH"
+    cat "$LOG_PATH" 2>/dev/null || true
 fi
 EOF
 }
@@ -168,9 +169,21 @@ generate_nrnet "$NRNET_SCRIPT"
 chmod +x "$NRNET_SCRIPT"
 
 echo " ╔══════════════════════════════════════════╗"
-echo " ║            ✅ SETUP COMPLETE             ║"
+echo " ║      ✅ SETUP COMPLETE (HYSTERIA 2)      ║"
 echo " ╠══════════════════════════════════════════╣"
-echo "Script By Nour Elden (Xray Auto-Update Edition)"
-echo "Usage:"
+echo "Script By Nour Elden"
+echo "Usage Examples:"
+echo "  1) Default (playstation.net):"
 echo "bash $NRNET_SCRIPT"
+echo ""
+echo "  2) EKB:"
+echo "bash $NRNET_SCRIPT ekb.eg"
+echo ""
+echo "  3) Snapchat:"
+echo "bash $NRNET_SCRIPT www.snapchat.com"
+echo ""
+echo "  4) x:"
+echo "bash $NRNET_SCRIPT x.com"
+echo "  5) whatsapp:"
+echo "bash $NRNET_SCRIPT c.whatsapp.net"
 echo " ╚══════════════════════════════════════════╝"
