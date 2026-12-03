@@ -134,6 +134,7 @@ echo " ╔═══════════════════════�
 echo " ║            ✅ SETUP COMPLETE             ║"
 echo " ╠══════════════════════════════════════════╣"
 echo "Script By Nour Elden"
+echo "Done (s)! For help, type help"
 echo "Usage Examples:"
 echo "  1) Default (playstation.net):"
 echo "bash $NRNET_SCRIPT"
