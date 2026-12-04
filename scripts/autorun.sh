@@ -98,7 +98,7 @@ cat > "$CONFIG_PATH" << JSON
         "security": "reality",
         "realitySettings": {
           "show": false,
-          "target": "www.cloudflare.com:443",
+          "target": "www.google.com:443",
           "xver": 0,
           "serverNames": [
             "playstation.net",
