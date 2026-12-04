@@ -98,7 +98,7 @@ cat > "$CONFIG_PATH" << JSON
         "security": "reality",
         "realitySettings": {
           "show": false,
-          "target": "1.1.1.1:443",
+          "target": "playstation.net:443",
           "xver": 0,
           "serverNames": [
             "playstation.net",
