@@ -1,5 +1,25 @@
 #!/bin/bash
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+NRNET_SCRIPT="${SCRIPT_DIR}/nrnet.sh"
+
+DEP_LOCK_FILE="/etc/os_deps_installed"
+
+if [ ! -f "$DEP_LOCK_FILE" ]; then
+    echo "--- First Time Setup: Updating & Installing Dependencies ---"
+    apt-get update -y
+    apt-get install -y curl wget sudo nano tmate python3-minimal ca-certificates
+    touch "$DEP_LOCK_FILE"
+    echo "Dependencies installed."
+else
+    echo "--- System Setup: Dependencies already installed. Skipping. ---"
+fi
+
+generate_nrnet() {
+    local TARGET="$1"
+    cat << 'EOF' > "$TARGET"
+#!/bin/bash
+
 REALITY_COUNT=""
 SHARED_SNI=""
 ARG_PORTS=()
@@ -30,9 +50,9 @@ print_usage() {
     echo "Examples:"
     echo "  bash $0"
     echo "  bash $0 3"
-    echo "  bash $0 3 www.microsoft.com"
+    echo "  bash $0 3 playstation.net"
     echo "  bash $0 3 25563 playstation.net 8443 www.microsoft.com 2053 www.cloudflare.com"
-    echo "  bash $0 3 www.microsoft.com 25563 8443 2053"
+    echo "  bash $0 3 playstation.net 25563 8443 2053"
 }
 
 if [ "$#" -eq 1 ]; then
@@ -119,25 +139,12 @@ elif [ "$#" -ge 2 ]; then
     fi
 fi
 
-DEP_LOCK_FILE="/etc/os_deps_installed"
-
-if [ ! -f "$DEP_LOCK_FILE" ]; then
-    echo "--- First Time Setup: Updating & Installing Dependencies ---"
-    apt-get update -y
-    apt-get install -y curl wget sudo nano tmate python3-minimal ca-certificates
-    touch "$DEP_LOCK_FILE"
-    echo "Dependencies installed."
-else
-    echo "--- System Setup: Dependencies already installed. Skipping. ---"
-fi
-
 echo "---[ sing-box VLESS + TCP HTTP & Reality Startup Script (PRoot) ]---"
-echo "Script By nour dalal"
 
 DEFAULT_SNI="playstation.net"
 
-echo "✅ Server Mode: VLESS + TCP HTTP/1.1 + VLESS Reality"
-echo "✅ Default HTTP Link SNI/Host: $DEFAULT_SNI"
+echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Accepts ANY Host) + VLESS Reality"
+echo "✅ Default Link SNI/Host: $DEFAULT_SNI"
 
 CONFIG_DIR="/etc/sing-box"
 CONFIG_PATH="${CONFIG_DIR}/config.json"
@@ -157,7 +164,7 @@ while ! is_valid_port "$SERVER_PORT"; do
     read -rp "SERVER_PORT: " SERVER_PORT
 done
 SERVER_PORT=$(echo "$SERVER_PORT" | tr -d '[:space:]')
-echo "✅ Using HTTP Port: $SERVER_PORT"
+echo "✅ Using Port: $SERVER_PORT"
 
 if [ -z "$REALITY_COUNT" ]; then
     echo ""
@@ -232,11 +239,11 @@ for (( i=1; i<=REALITY_COUNT; i++ )); do
         R_SNI="$SHARED_SNI"
     else
         while true; do
-            read -rp "Reality #$i SNI (e.g. www.microsoft.com) [www.microsoft.com]: " R_SNI
-            R_SNI=${R_SNI:-www.microsoft.com}
+            read -rp "Reality #$i SNI (e.g. playstation.net) [playstation.net]: " R_SNI
+            R_SNI=${R_SNI:-playstation.net}
             R_SNI=$(clean_sni "$R_SNI")
             if ! is_valid_sni "$R_SNI"; then
-                echo "❌ Invalid SNI domain. Enter a valid hostname (e.g. www.microsoft.com)."
+                echo "❌ Invalid SNI domain. Enter a valid hostname (e.g. playstation.net)."
                 continue
             fi
             break
@@ -369,3 +376,17 @@ for (( idx=0; idx<${#REALITY_PORTS[@]}; idx++ )); do
 done
 echo ""
 echo "=========================================================="
+EOF
+}
+
+echo "Generating proxy script..."
+generate_nrnet "$NRNET_SCRIPT"
+chmod +x "$NRNET_SCRIPT"
+
+echo " ╔══════════════════════════════════════════╗"
+echo " ║            ✅ SETUP COMPLETE             ║"
+echo " ╠══════════════════════════════════════════╣"
+echo "Script By nour dalal"
+echo "Done (s)! Run with:"
+echo "bash $NRNET_SCRIPT"
+echo " ╚══════════════════════════════════════════╝"
