@@ -771,7 +771,7 @@ print_instructions
 printf "${GREEN}root@${HOSTNAME}${NC}:${RED}$(get_formatted_dir)${NC}#\n"
 
 # Execute autorun.sh
-sh "/autorun.sh"
+bash "/autorun.sh"
 
 # Main command loop
 while true; do
