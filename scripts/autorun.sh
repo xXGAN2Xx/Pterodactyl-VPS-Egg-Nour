@@ -49,7 +49,6 @@ echo "✅ Using Port: $SERVER_PORT"
 
 SERVER_IP=$(curl -fs4 ifconfig.me || curl -fs4 api.ipify.org)
 
-# VLESS UUIDv5 equivalent of "Nour" (nil namespace: 00000000-0000-0000-0000-000000000000)
 CLIENT_UUID="34452b02-3c1f-50ed-8bf0-1d840deafd4e"
 
 cat > "$CONFIG_PATH" << JSON
@@ -66,6 +65,7 @@ cat > "$CONFIG_PATH" << JSON
       "users": [
         {
           "uuid": "${CLIENT_UUID}"
+          "flow": "xtls-rprx-vision"
         }
       ],
       "transport": {
