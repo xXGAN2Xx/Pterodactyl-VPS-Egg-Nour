@@ -20,27 +20,25 @@ generate_nrnet() {
     cat << 'EOF' > "$TARGET"
 #!/bin/bash
 
-echo "---[ sing-box VLESS + REALITY + Vision Startup Script (PRoot) ]---"
+echo "---[ sing-box VLESS + TCP HTTP Startup Script (PRoot) ]---"
 
-# Read argument directly (works with or without --)
-RAW_ARG="$1"
-SNI="${RAW_ARG#--}"
-SNI="${SNI#-}"
-SNI="${SNI:-playstation.net}"
+DEFAULT_SNI="playstation.net"
 
-echo "✅ Active SNI: $SNI"
+echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Accepts ANY Host)"
+echo "✅ Default Link SNI/Host: $DEFAULT_SNI"
 
 CONFIG_DIR="/etc/sing-box"
 CONFIG_PATH="${CONFIG_DIR}/config.json"
 
 mkdir -p "$CONFIG_DIR"
 
-echo "Installing/Updating sing-box..."
+echo "Installing/Updating sing-box (latest stable)..."
 curl -fsSL https://sing-box.app/install.sh | sh
+sing-box version | head -n 1 || true
 
 if [ -z "${SERVER_PORT:-}" ]; then
-    read -rp "SERVER_PORT (Recommended 443) [443]: " SERVER_PORT
-    SERVER_PORT=${SERVER_PORT:-443}
+    read -rp "SERVER_PORT (Recommended 80) [80]: " SERVER_PORT
+    SERVER_PORT=${SERVER_PORT:-80}
 fi
 while ! echo "$SERVER_PORT" | grep -qE '^[0-9]+$' \
       || [ "$SERVER_PORT" -lt 1 ] || [ "$SERVER_PORT" -gt 65535 ]; do
@@ -49,11 +47,10 @@ while ! echo "$SERVER_PORT" | grep -qE '^[0-9]+$' \
 done
 echo "✅ Using Port: $SERVER_PORT"
 
-SERVER_IP=$(curl -s4 ifconfig.me || curl -s4 api.ipify.org)
+SERVER_IP=$(curl -fs4 ifconfig.me || curl -fs4 api.ipify.org)
 
-CLIENT_UUID="00000000-0000-0000-0000-000000000000"
-PRIVATE_KEY="mIR3on3XwYQUqljzpQUbH1E3IDU0xVkUBplnGNljY2A"
-PUBLIC_KEY="QUe0db2J_a4YZLnTpIqCG3MxjdmVcxkDYiJFs3dyRxo"
+# VLESS UUIDv5 equivalent of "Nour" (nil namespace: 00000000-0000-0000-0000-000000000000)
+CLIENT_UUID="34452b02-3c1f-50ed-8bf0-1d840deafd4e"
 
 cat > "$CONFIG_PATH" << JSON
 {
@@ -68,24 +65,12 @@ cat > "$CONFIG_PATH" << JSON
       "listen_port": ${SERVER_PORT},
       "users": [
         {
-          "uuid": "${CLIENT_UUID}",
-          "flow": "xtls-rprx-vision"
+          "uuid": "${CLIENT_UUID}"
         }
       ],
-      "tls": {
-        "enabled": true,
-        "server_name": "${SNI}",
-        "reality": {
-          "enabled": true,
-          "handshake": {
-            "server": "www.google.com",
-            "server_port": 443
-          },
-          "private_key": "${PRIVATE_KEY}",
-          "short_id": [
-            ""
-          ]
-        }
+      "transport": {
+        "type": "http",
+        "host": []
       }
     }
   ],
@@ -105,14 +90,15 @@ if ! sing-box check -c "$CONFIG_PATH"; then
 fi
 
 echo "=========================================================="
-echo " ✅ VLESS + REALITY + Vision Link:"
+echo " ✅ VLESS + TCP HTTP Link (UUID = Nour):"
 echo ""
-echo "vless://${CLIENT_UUID}@${SERVER_IP}:${SERVER_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${SNI}&fp=chrome&pbk=${PUBLIC_KEY}&type=tcp&headerType=none#Nour-${SERVER_PORT}"
+echo "vless://${CLIENT_UUID}@${SERVER_IP}:${SERVER_PORT}?encryption=none&security=none&type=http&host=${DEFAULT_SNI}&sni=${DEFAULT_SNI}&path=%2F#Nr-${SERVER_PORT}"
 echo ""
 echo "=========================================================="
 
 echo "Stopping any existing sing-box process..."
 pkill -f "sing-box run" 2>/dev/null || true
+sleep 1
 
 echo "Starting sing-box with nohup..."
 nohup sing-box run -c "$CONFIG_PATH" > /dev/null 2>&1 &
@@ -134,19 +120,6 @@ echo " ╔═══════════════════════�
 echo " ║            ✅ SETUP COMPLETE             ║"
 echo " ╠══════════════════════════════════════════╣"
 echo "Script By Nour Elden"
-echo "Done (s)! For help, type help"
-echo "Usage Examples:"
-echo "  1) Default (playstation.net):"
+echo "Done (s)! Run with:"
 echo "bash $NRNET_SCRIPT"
-echo ""
-echo "  2) EKB:"
-echo "bash $NRNET_SCRIPT ekb.eg"
-echo ""
-echo "  3) Snapchat:"
-echo "bash $NRNET_SCRIPT www.snapchat.com"
-echo ""
-echo "  4) x:"
-echo "bash $NRNET_SCRIPT x.com"
-echo "  5) whatsapp:"
-echo "bash $NRNET_SCRIPT c.whatsapp.net"
 echo " ╚══════════════════════════════════════════╝"
