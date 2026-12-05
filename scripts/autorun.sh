@@ -64,7 +64,7 @@ cat > "$CONFIG_PATH" << JSON
       "listen_port": ${SERVER_PORT},
       "users": [
         {
-          "uuid": "${CLIENT_UUID}"
+          "uuid": "${CLIENT_UUID}",
           "flow": "xtls-rprx-vision"
         }
       ],
