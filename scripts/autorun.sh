@@ -1,7 +1,123 @@
 #!/bin/bash
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-NRNET_SCRIPT="${SCRIPT_DIR}/nrnet.sh"
+REALITY_COUNT=""
+SHARED_SNI=""
+ARG_PORTS=()
+ARG_SNIS=()
+
+clean_sni() {
+    echo "$1" | tr -d '[:space:]' | sed -E 's#^[Hh][Tt][Tt][Pp][Ss]?://##; s#/.*$##; s#:[0-9]+$##'
+}
+
+is_pos_int() {
+    echo "$1" | grep -qE '^[0-9]+$' && [ "$1" -ge 1 ]
+}
+
+is_valid_port() {
+    local p
+    p=$(echo "$1" | tr -d '[:space:]')
+    echo "$p" | grep -qE '^[0-9]+$' && [ "$p" -ge 1 ] && [ "$p" -le 65535 ]
+}
+
+is_valid_sni() {
+    [ -n "$1" ] && echo "$1" | grep -qE '^[a-zA-Z0-9-]+\.[a-zA-Z0-9.-]+$'
+}
+
+print_usage() {
+    echo "Usage: bash $0 [count] [port1 sni1 port2 sni2 ...]"
+    echo "       bash $0 [count] [shared_sni] [port1 port2 ...]"
+    echo "       bash $0 [shared_sni]"
+    echo "Examples:"
+    echo "  bash $0"
+    echo "  bash $0 3"
+    echo "  bash $0 3 www.microsoft.com"
+    echo "  bash $0 3 25563 playstation.net 8443 www.microsoft.com 2053 www.cloudflare.com"
+    echo "  bash $0 3 www.microsoft.com 25563 8443 2053"
+}
+
+if [ "$#" -eq 1 ]; then
+    if is_pos_int "$1"; then
+        REALITY_COUNT="$1"
+    else
+        CLEAN_ARG=$(clean_sni "$1")
+        if is_valid_sni "$CLEAN_ARG"; then
+            SHARED_SNI="$CLEAN_ARG"
+        else
+            echo "❌ Invalid argument: $1"
+            print_usage
+            exit 1
+        fi
+    fi
+elif [ "$#" -ge 2 ]; then
+    if [ "$#" -eq 2 ] && ! is_pos_int "$1" && is_pos_int "$2"; then
+        CLEAN_ARG=$(clean_sni "$1")
+        if is_valid_sni "$CLEAN_ARG"; then
+            SHARED_SNI="$CLEAN_ARG"
+            REALITY_COUNT="$2"
+        else
+            echo "❌ Invalid argument: $1"
+            print_usage
+            exit 1
+        fi
+    else
+        if ! is_pos_int "$1"; then
+            echo "❌ Invalid Reality count: $1 (must be 1 or more)"
+            print_usage
+            exit 1
+        fi
+        REALITY_COUNT="$1"
+        shift
+
+        CLEAN_NEXT=$(clean_sni "$1")
+        if ! is_valid_port "$1" && is_valid_sni "$CLEAN_NEXT"; then
+            SHARED_SNI="$CLEAN_NEXT"
+            shift
+            if [ "$#" -gt "$REALITY_COUNT" ]; then
+                echo "❌ Too many ports ($#) for Reality count ($REALITY_COUNT)."
+                print_usage
+                exit 1
+            fi
+            idx=1
+            while [ "$#" -gt 0 ]; do
+                P_CLEAN=$(echo "$1" | tr -d '[:space:]')
+                if ! is_valid_port "$P_CLEAN"; then
+                    echo "❌ Invalid port argument: $1 (expected port 1-65535)"
+                    print_usage
+                    exit 1
+                fi
+                ARG_PORTS[$idx]="$P_CLEAN"
+                idx=$((idx + 1))
+                shift
+            done
+        else
+            idx=1
+            while [ "$#" -gt 0 ]; do
+                if [ "$idx" -gt "$REALITY_COUNT" ]; then
+                    echo "❌ Too many port/SNI arguments for Reality count ($REALITY_COUNT)."
+                    print_usage
+                    exit 1
+                fi
+                P_CLEAN=$(echo "$1" | tr -d '[:space:]')
+                if ! is_valid_port "$P_CLEAN"; then
+                    echo "❌ Invalid port argument for Reality #$idx: $1 (expected port 1-65535)"
+                    print_usage
+                    exit 1
+                fi
+                ARG_PORTS[$idx]="$P_CLEAN"
+                shift
+
+                if [ "$#" -gt 0 ]; then
+                    CLEAN_MAYBE_SNI=$(clean_sni "$1")
+                    if ! is_valid_port "$1" && is_valid_sni "$CLEAN_MAYBE_SNI"; then
+                        ARG_SNIS[$idx]="$CLEAN_MAYBE_SNI"
+                        shift
+                    fi
+                fi
+                idx=$((idx + 1))
+            done
+        fi
+    fi
+fi
 
 DEP_LOCK_FILE="/etc/os_deps_installed"
 
@@ -15,17 +131,13 @@ else
     echo "--- System Setup: Dependencies already installed. Skipping. ---"
 fi
 
-generate_nrnet() {
-    local TARGET="$1"
-    cat << 'EOF' > "$TARGET"
-#!/bin/bash
-
-echo "---[ sing-box VLESS + TCP HTTP Startup Script (PRoot) ]---"
+echo "---[ sing-box VLESS + TCP HTTP & Reality Startup Script (PRoot) ]---"
+echo "Script By nour dalal"
 
 DEFAULT_SNI="playstation.net"
 
-echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Accepts ANY Host)"
-echo "✅ Default Link SNI/Host: $DEFAULT_SNI"
+echo "✅ Server Mode: VLESS + TCP HTTP/1.1 + VLESS Reality"
+echo "✅ Default HTTP Link SNI/Host: $DEFAULT_SNI"
 
 CONFIG_DIR="/etc/sing-box"
 CONFIG_PATH="${CONFIG_DIR}/config.json"
@@ -40,18 +152,120 @@ if [ -z "${SERVER_PORT:-}" ]; then
     read -rp "SERVER_PORT (Recommended 80) [80]: " SERVER_PORT
     SERVER_PORT=${SERVER_PORT:-80}
 fi
-while ! echo "$SERVER_PORT" | grep -qE '^[0-9]+$' \
-      || [ "$SERVER_PORT" -lt 1 ] || [ "$SERVER_PORT" -gt 65535 ]; do
+while ! is_valid_port "$SERVER_PORT"; do
     echo "❌ Invalid port. Enter a number between 1 and 65535:"
     read -rp "SERVER_PORT: " SERVER_PORT
 done
-echo "✅ Using Port: $SERVER_PORT"
+SERVER_PORT=$(echo "$SERVER_PORT" | tr -d '[:space:]')
+echo "✅ Using HTTP Port: $SERVER_PORT"
+
+if [ -z "$REALITY_COUNT" ]; then
+    echo ""
+    read -rp "How many Reality inbounds to create (1 or more)? [1]: " REALITY_COUNT
+    REALITY_COUNT=${REALITY_COUNT:-1}
+    while ! is_pos_int "$REALITY_COUNT"; do
+        echo "❌ Invalid number. Enter a positive integer (1 or more):"
+        read -rp "How many Reality inbounds to create (1 or more)? [1]: " REALITY_COUNT
+        REALITY_COUNT=${REALITY_COUNT:-1}
+    done
+else
+    echo "✅ Creating $REALITY_COUNT Reality inbound(s)"
+fi
+
+if [ -n "$SHARED_SNI" ]; then
+    echo "✅ Using shared Reality SNI: $SHARED_SNI"
+fi
+
+REALITY_PORTS=()
+REALITY_SNIS=()
+REALITY_PRIV_KEYS=()
+REALITY_PUB_KEYS=()
+USED_PORTS=("$SERVER_PORT")
+
+for (( i=1; i<=REALITY_COUNT; i++ )); do
+    echo ""
+    echo "--- Reality Inbound #$i ---"
+    DEFAULT_R_PORT=""
+    if [ "$i" -eq 1 ] && [ "$SERVER_PORT" != "443" ]; then
+        DEFAULT_R_PORT="443"
+    fi
+
+    PRESET_PORT="${ARG_PORTS[$i]:-}"
+    while true; do
+        if [ -n "$PRESET_PORT" ]; then
+            R_PORT="$PRESET_PORT"
+            PRESET_PORT=""
+        else
+            if [ -n "$DEFAULT_R_PORT" ]; then
+                read -rp "Reality #$i Port [$DEFAULT_R_PORT]: " R_PORT
+                R_PORT=${R_PORT:-$DEFAULT_R_PORT}
+            else
+                read -rp "Reality #$i Port: " R_PORT
+            fi
+            R_PORT=$(echo "$R_PORT" | tr -d '[:space:]')
+        fi
+
+        if ! is_valid_port "$R_PORT"; then
+            echo "❌ Invalid port. Enter a number between 1 and 65535."
+            continue
+        fi
+
+        PORT_CONFLICT=0
+        for used in "${USED_PORTS[@]}"; do
+            if [ "$R_PORT" = "$used" ]; then
+                PORT_CONFLICT=1
+                break
+            fi
+        done
+        if [ "$PORT_CONFLICT" -eq 1 ]; then
+            echo "❌ Port $R_PORT is already in use by another inbound. Choose a different port."
+            DEFAULT_R_PORT=""
+            continue
+        fi
+        break
+    done
+    USED_PORTS+=("$R_PORT")
+
+    if [ -n "${ARG_SNIS[$i]:-}" ]; then
+        R_SNI="${ARG_SNIS[$i]}"
+    elif [ -n "$SHARED_SNI" ]; then
+        R_SNI="$SHARED_SNI"
+    else
+        while true; do
+            read -rp "Reality #$i SNI (e.g. www.microsoft.com) [www.microsoft.com]: " R_SNI
+            R_SNI=${R_SNI:-www.microsoft.com}
+            R_SNI=$(clean_sni "$R_SNI")
+            if ! is_valid_sni "$R_SNI"; then
+                echo "❌ Invalid SNI domain. Enter a valid hostname (e.g. www.microsoft.com)."
+                continue
+            fi
+            break
+        done
+    fi
+
+    KEY_PAIR=$(sing-box generate reality-keypair)
+    R_PRIV=$(echo "$KEY_PAIR" | awk '/[Pp]rivate[[:space:]]*[Kk]ey/ {sub(/^[^:]*:[[:space:]]*/, ""); gsub(/[[:space:]"\r\n]+/, ""); print}')
+    R_PUB=$(echo "$KEY_PAIR" | awk '/[Pp]ublic[[:space:]]*[Kk]ey/ {sub(/^[^:]*:[[:space:]]*/, ""); gsub(/[[:space:]"\r\n]+/, ""); print}')
+
+    if [ -z "$R_PRIV" ] || [ -z "$R_PUB" ]; then
+        echo "❌ Failed to generate Reality keypair. Ensure sing-box is installed properly."
+        exit 1
+    fi
+
+    REALITY_PORTS+=("$R_PORT")
+    REALITY_SNIS+=("$R_SNI")
+    REALITY_PRIV_KEYS+=("$R_PRIV")
+    REALITY_PUB_KEYS+=("$R_PUB")
+
+    echo "✅ Reality #$i -> Port: $R_PORT | SNI: $R_SNI"
+done
 
 SERVER_IP=$(curl -fs4 ifconfig.me || curl -fs4 api.ipify.org)
 
 CLIENT_UUID="34452b02-3c1f-50ed-8bf0-1d840deafd4e"
 
-cat > "$CONFIG_PATH" << JSON
+{
+    cat << JSON
 {
   "log": {
     "disabled": true
@@ -72,6 +286,45 @@ cat > "$CONFIG_PATH" << JSON
         "host": []
       }
     }
+JSON
+
+    for (( idx=0; idx<${#REALITY_PORTS[@]}; idx++ )); do
+        R_NUM=$((idx + 1))
+        R_PORT="${REALITY_PORTS[$idx]}"
+        R_SNI="${REALITY_SNIS[$idx]}"
+        R_PRIV="${REALITY_PRIV_KEYS[$idx]}"
+        cat << JSON
+    ,{
+      "type": "vless",
+      "tag": "vless-reality-${R_NUM}",
+      "listen": "0.0.0.0",
+      "listen_port": ${R_PORT},
+      "users": [
+        {
+          "uuid": "${CLIENT_UUID}",
+          "flow": "xtls-rprx-vision"
+        }
+      ],
+      "tls": {
+        "enabled": true,
+        "server_name": "${R_SNI}",
+        "reality": {
+          "enabled": true,
+          "handshake": {
+            "server": "dl.google.com",
+            "server_port": 443
+          },
+          "private_key": "${R_PRIV}",
+          "short_id": [
+            ""
+          ]
+        }
+      }
+    }
+JSON
+    done
+
+    cat << JSON
   ],
   "outbounds": [
     {
@@ -81,19 +334,13 @@ cat > "$CONFIG_PATH" << JSON
   ]
 }
 JSON
+} > "$CONFIG_PATH"
 
 echo "Validating configuration..."
 if ! sing-box check -c "$CONFIG_PATH"; then
     echo "❌ Config validation failed, aborting."
     exit 1
 fi
-
-echo "=========================================================="
-echo " ✅ VLESS + TCP HTTP Link (UUID = Nour):"
-echo ""
-echo "vless://${CLIENT_UUID}@${SERVER_IP}:${SERVER_PORT}?encryption=none&security=none&type=http&host=${DEFAULT_SNI}&sni=${DEFAULT_SNI}&path=%2F#Nr-${SERVER_PORT}"
-echo ""
-echo "=========================================================="
 
 echo "Stopping any existing sing-box process..."
 pkill -f "sing-box run" 2>/dev/null || true
@@ -108,17 +355,17 @@ if pgrep -f "sing-box run" > /dev/null; then
 else
     echo "⚠️ Process failed to stay alive. Test manually with: sing-box run -c $CONFIG_PATH"
 fi
-EOF
-}
 
-echo "Generating proxy script..."
-generate_nrnet "$NRNET_SCRIPT"
-chmod +x "$NRNET_SCRIPT"
-
-echo " ╔══════════════════════════════════════════╗"
-echo " ║            ✅ SETUP COMPLETE             ║"
-echo " ╠══════════════════════════════════════════╣"
-echo "Script By nour dalal"
-echo "Done (s)! Run with:"
-echo "bash $NRNET_SCRIPT"
-echo " ╚══════════════════════════════════════════╝"
+echo ""
+echo "=========================================================="
+echo ""
+echo "vless://${CLIENT_UUID}@${SERVER_IP}:${SERVER_PORT}?encryption=none&security=none&type=http&host=${DEFAULT_SNI}&sni=${DEFAULT_SNI}&path=%2F#Nr-${SERVER_PORT}"
+for (( idx=0; idx<${#REALITY_PORTS[@]}; idx++ )); do
+    R_PORT="${REALITY_PORTS[$idx]}"
+    R_SNI="${REALITY_SNIS[$idx]}"
+    R_PUB="${REALITY_PUB_KEYS[$idx]}"
+    echo ""
+    echo "vless://${CLIENT_UUID}@${SERVER_IP}:${R_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${R_SNI}&fp=chrome&pbk=${R_PUB}&type=tcp&headerType=none#Nr-Reality-${R_PORT}"
+done
+echo ""
+echo "=========================================================="
