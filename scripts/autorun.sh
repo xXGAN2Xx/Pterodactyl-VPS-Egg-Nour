@@ -146,15 +146,22 @@ elif [ "$#" -ge 2 ]; then
 fi
 
 DEFAULT_SNI="playstation.net"
+CLIENT_UUID="34452b02-3c1f-50ed-8bf0-1d840deafd4e"
+
+# Static Reality X25519 keypair (same for all inbounds & runs)
+REALITY_PRIV_KEY="WFa3zcWPgdE9t8GvtHg1gKgRdksCs4s9CBjLSfrgEEs"
+REALITY_PUB_KEY="BKquXLXaybmPYfJjwdcAZU8dEIl95jLQ2NbdcKlBH1A"
 
 if [ "$ENABLE_REALITY" -eq 1 ]; then
     echo "---[ sing-box VLESS + TCP HTTP & Reality Startup Script (PRoot) ]---"
     echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Accepts ANY Host) + VLESS Reality"
+    echo "✅ Static Reality Public Key (pbk): $REALITY_PUB_KEY"
 else
     echo "---[ sing-box VLESS + TCP HTTP Startup Script (PRoot) ]---"
     echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Accepts ANY Host)"
 fi
 echo "✅ Default Link SNI/Host: $DEFAULT_SNI"
+echo "✅ Static UUID: $CLIENT_UUID"
 
 CONFIG_DIR="/etc/sing-box"
 CONFIG_PATH="${CONFIG_DIR}/config.json"
@@ -178,8 +185,6 @@ echo "✅ Using Port: $SERVER_PORT"
 
 REALITY_PORTS=()
 REALITY_SNIS=()
-REALITY_PRIV_KEYS=()
-REALITY_PUB_KEYS=()
 
 if [ "$ENABLE_REALITY" -eq 1 ]; then
     if [ -z "$REALITY_COUNT" ]; then
@@ -262,27 +267,14 @@ if [ "$ENABLE_REALITY" -eq 1 ]; then
             done
         fi
 
-        KEY_PAIR=$(sing-box generate reality-keypair)
-        R_PRIV=$(echo "$KEY_PAIR" | awk '/[Pp]rivate[[:space:]]*[Kk]ey/ {sub(/^[^:]*:[[:space:]]*/, ""); gsub(/[[:space:]"\r\n]+/, ""); print}')
-        R_PUB=$(echo "$KEY_PAIR" | awk '/[Pp]ublic[[:space:]]*[Kk]ey/ {sub(/^[^:]*:[[:space:]]*/, ""); gsub(/[[:space:]"\r\n]+/, ""); print}')
-
-        if [ -z "$R_PRIV" ] || [ -z "$R_PUB" ]; then
-            echo "❌ Failed to generate Reality keypair. Ensure sing-box is installed properly."
-            exit 1
-        fi
-
         REALITY_PORTS+=("$R_PORT")
         REALITY_SNIS+=("$R_SNI")
-        REALITY_PRIV_KEYS+=("$R_PRIV")
-        REALITY_PUB_KEYS+=("$R_PUB")
 
-        echo "✅ Reality #$i -> Port: $R_PORT | SNI: $R_SNI"
+        echo "✅ Reality #$i -> Port: $R_PORT | SNI: $R_SNI | pbk: $REALITY_PUB_KEY"
     done
 fi
 
 SERVER_IP=$(curl -fs4 ifconfig.me || curl -fs4 api.ipify.org)
-
-CLIENT_UUID="34452b02-3c1f-50ed-8bf0-1d840deafd4e"
 
 {
     cat << JSON
@@ -313,7 +305,6 @@ JSON
             R_NUM=$((idx + 1))
             R_PORT="${REALITY_PORTS[$idx]}"
             R_SNI="${REALITY_SNIS[$idx]}"
-            R_PRIV="${REALITY_PRIV_KEYS[$idx]}"
             cat << JSON
     ,{
       "type": "vless",
@@ -335,7 +326,7 @@ JSON
             "server": "dl.google.com",
             "server_port": 443
           },
-          "private_key": "${R_PRIV}",
+          "private_key": "${REALITY_PRIV_KEY}",
           "short_id": [
             ""
           ]
@@ -386,9 +377,8 @@ if [ "$ENABLE_REALITY" -eq 1 ]; then
     for (( idx=0; idx<${#REALITY_PORTS[@]}; idx++ )); do
         R_PORT="${REALITY_PORTS[$idx]}"
         R_SNI="${REALITY_SNIS[$idx]}"
-        R_PUB="${REALITY_PUB_KEYS[$idx]}"
         echo ""
-        echo "vless://${CLIENT_UUID}@${SERVER_IP}:${R_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${R_SNI}&fp=chrome&pbk=${R_PUB}&type=tcp&headerType=none#Nr-Reality-${R_PORT}"
+        echo "vless://${CLIENT_UUID}@${SERVER_IP}:${R_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${R_SNI}&fp=chrome&pbk=${REALITY_PUB_KEY}&type=tcp&headerType=none#Nr-Reality-${R_PORT}"
     done
 fi
 echo ""
