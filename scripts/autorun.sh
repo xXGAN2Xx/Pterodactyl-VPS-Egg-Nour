@@ -378,7 +378,7 @@ if [ "$ENABLE_REALITY" -eq 1 ]; then
         R_PORT="${REALITY_PORTS[$idx]}"
         R_SNI="${REALITY_SNIS[$idx]}"
         echo ""
-        echo "vless://${CLIENT_UUID}@${SERVER_IP}:${R_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${R_SNI}&fp=chrome&pbk=${REALITY_PUB_KEY}&type=tcp&headerType=none#Nr-{R_SNI}-${R_PORT}"
+        echo "vless://${CLIENT_UUID}@${SERVER_IP}:${R_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${R_SNI}&fp=chrome&pbk=${REALITY_PUB_KEY}&type=tcp&headerType=none#Nr-${R_SNI}-${R_PORT}"
     done
 fi
 echo ""
