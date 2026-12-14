@@ -20,6 +20,7 @@ generate_nrnet() {
     cat << 'EOF' > "$TARGET"
 #!/bin/bash
 
+REALITY_ONLY=0
 ENABLE_REALITY=0
 REALITY_COUNT=""
 SHARED_SNI=""
@@ -49,15 +50,37 @@ print_usage() {
     echo "       bash $0 [count] [port1 sni1 port2 sni2 ...]               (HTTP + Reality)"
     echo "       bash $0 [count] [shared_sni] [port1 port2 ...]            (HTTP + Reality)"
     echo "       bash $0 [shared_sni]                                      (HTTP + Reality)"
+    echo "       bash $0 -rl [shared_sni]                                  (Reality only on SERVER_PORT)"
+    echo "       bash $0 -rl [count] [port1 sni1 port2 sni2 ...]           (Reality only: SERVER_PORT + count)"
+    echo "       bash $0 -rl [count] [shared_sni] [port1 port2 ...]        (Reality only: SERVER_PORT + count)"
+    echo "       bash $0 -rl [shared_sni] [count]                          (Reality only: SERVER_PORT + count)"
     echo "Examples:"
     echo "  bash $0"
     echo "  bash $0 3"
     echo "  bash $0 3 playstation.net"
     echo "  bash $0 3 25563 playstation.net 8443 www.microsoft.com 2053 www.cloudflare.com"
     echo "  bash $0 3 playstation.net 25563 8443 2053"
+    echo "  bash $0 -rl"
+    echo "  bash $0 -rl 1"
+    echo "  bash $0 -rl 2 25563 playstation.net 8443 www.microsoft.com"
+    echo "  bash $0 -rl 2 playstation.net 25563 8443"
 }
 
-if [ "$#" -ge 1 ]; then
+POS_ARGS=()
+for arg in "$@"; do
+    if [ "$arg" = "-rl" ]; then
+        REALITY_ONLY=1
+    else
+        POS_ARGS+=("$arg")
+    fi
+done
+if [ "${#POS_ARGS[@]}" -gt 0 ]; then
+    set -- "${POS_ARGS[@]}"
+else
+    set --
+fi
+
+if [ "$REALITY_ONLY" -eq 1 ] || [ "$#" -ge 1 ]; then
     ENABLE_REALITY=1
 fi
 
@@ -152,7 +175,11 @@ CLIENT_UUID="34452b02-3c1f-50ed-8bf0-1d840deafd4e"
 REALITY_PRIV_KEY="WFa3zcWPgdE9t8GvtHg1gKgRdksCs4s9CBjLSfrgEEs"
 REALITY_PUB_KEY="BKquXLXaybmPYfJjwdcAZU8dEIl95jLQ2NbdcKlBH1A"
 
-if [ "$ENABLE_REALITY" -eq 1 ]; then
+if [ "$REALITY_ONLY" -eq 1 ]; then
+    echo "---[ sing-box VLESS Reality Only Startup Script (PRoot) ]---"
+    echo "✅ Server Mode: VLESS Reality Only (No HTTP)"
+    echo "✅ Static Reality Public Key (pbk): $REALITY_PUB_KEY"
+elif [ "$ENABLE_REALITY" -eq 1 ]; then
     echo "---[ sing-box VLESS + TCP HTTP & Reality Startup Script (PRoot) ]---"
     echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Accepts ANY Host) + VLESS Reality"
     echo "✅ Static Reality Public Key (pbk): $REALITY_PUB_KEY"
@@ -173,8 +200,13 @@ curl -fsSL https://sing-box.app/install.sh | sh
 sing-box version | head -n 1 || true
 
 if [ -z "${SERVER_PORT:-}" ]; then
-    read -rp "SERVER_PORT (Recommended 80) [80]: " SERVER_PORT
-    SERVER_PORT=${SERVER_PORT:-80}
+    if [ "$REALITY_ONLY" -eq 1 ]; then
+        read -rp "SERVER_PORT (Recommended 443) [443]: " SERVER_PORT
+        SERVER_PORT=${SERVER_PORT:-443}
+    else
+        read -rp "SERVER_PORT (Recommended 80) [80]: " SERVER_PORT
+        SERVER_PORT=${SERVER_PORT:-80}
+    fi
 fi
 while ! is_valid_port "$SERVER_PORT"; do
     echo "❌ Invalid port. Enter a number between 1 and 65535:"
@@ -186,21 +218,36 @@ echo "✅ Using Port: $SERVER_PORT"
 REALITY_PORTS=()
 REALITY_SNIS=()
 
+if [ "$REALITY_ONLY" -eq 1 ]; then
+    SERVER_R_SNI="${SHARED_SNI:-$DEFAULT_SNI}"
+    REALITY_PORTS+=("$SERVER_PORT")
+    REALITY_SNIS+=("$SERVER_R_SNI")
+    echo "✅ Reality (SERVER_PORT) -> Port: $SERVER_PORT | SNI: $SERVER_R_SNI | pbk: $REALITY_PUB_KEY"
+fi
+
 if [ "$ENABLE_REALITY" -eq 1 ]; then
     if [ -z "$REALITY_COUNT" ]; then
-        echo ""
-        read -rp "How many Reality inbounds to create (1 or more)? [1]: " REALITY_COUNT
-        REALITY_COUNT=${REALITY_COUNT:-1}
-        while ! is_pos_int "$REALITY_COUNT"; do
-            echo "❌ Invalid number. Enter a positive integer (1 or more):"
+        if [ "$REALITY_ONLY" -eq 1 ]; then
+            REALITY_COUNT=0
+        else
+            echo ""
             read -rp "How many Reality inbounds to create (1 or more)? [1]: " REALITY_COUNT
             REALITY_COUNT=${REALITY_COUNT:-1}
-        done
+            while ! is_pos_int "$REALITY_COUNT"; do
+                echo "❌ Invalid number. Enter a positive integer (1 or more):"
+                read -rp "How many Reality inbounds to create (1 or more)? [1]: " REALITY_COUNT
+                REALITY_COUNT=${REALITY_COUNT:-1}
+            done
+        fi
     else
-        echo "✅ Creating $REALITY_COUNT Reality inbound(s)"
+        if [ "$REALITY_ONLY" -eq 1 ]; then
+            echo "✅ Creating $REALITY_COUNT additional Reality inbound(s) (Total: $((REALITY_COUNT + 1)))"
+        else
+            echo "✅ Creating $REALITY_COUNT Reality inbound(s)"
+        fi
     fi
 
-    if [ -n "$SHARED_SNI" ]; then
+    if [ -n "$SHARED_SNI" ] && [ "$REALITY_COUNT" -ge 1 ]; then
         echo "✅ Using shared Reality SNI: $SHARED_SNI"
     fi
 
@@ -283,6 +330,12 @@ SERVER_IP=$(curl -fs4 ifconfig.me || curl -fs4 api.ipify.org)
     "disabled": true
   },
   "inbounds": [
+JSON
+
+    FIRST_INBOUND=1
+    if [ "$REALITY_ONLY" -eq 0 ]; then
+        FIRST_INBOUND=0
+        cat << JSON
     {
       "type": "vless",
       "tag": "vless-in",
@@ -299,14 +352,20 @@ SERVER_IP=$(curl -fs4 ifconfig.me || curl -fs4 api.ipify.org)
       }
     }
 JSON
+    fi
 
     if [ "$ENABLE_REALITY" -eq 1 ]; then
         for (( idx=0; idx<${#REALITY_PORTS[@]}; idx++ )); do
             R_NUM=$((idx + 1))
             R_PORT="${REALITY_PORTS[$idx]}"
             R_SNI="${REALITY_SNIS[$idx]}"
+            COMMA=","
+            if [ "$FIRST_INBOUND" -eq 1 ]; then
+                COMMA=""
+                FIRST_INBOUND=0
+            fi
             cat << JSON
-    ,{
+    ${COMMA}{
       "type": "vless",
       "tag": "vless-reality-${R_NUM}",
       "listen": "0.0.0.0",
@@ -371,8 +430,10 @@ fi
 
 echo ""
 echo "=========================================================="
-echo ""
-echo "vless://${CLIENT_UUID}@${SERVER_IP}:${SERVER_PORT}?encryption=none&security=none&type=http&host=${DEFAULT_SNI}&sni=${DEFAULT_SNI}&path=%2F#Nr-${SERVER_PORT}"
+if [ "$REALITY_ONLY" -eq 0 ]; then
+    echo ""
+    echo "vless://${CLIENT_UUID}@${SERVER_IP}:${SERVER_PORT}?encryption=none&security=none&type=http&host=${DEFAULT_SNI}&sni=${DEFAULT_SNI}&path=%2F#Nr-${SERVER_PORT}"
+fi
 if [ "$ENABLE_REALITY" -eq 1 ]; then
     for (( idx=0; idx<${#REALITY_PORTS[@]}; idx++ )); do
         R_PORT="${REALITY_PORTS[$idx]}"
