@@ -417,8 +417,7 @@ JSON
       "settings": {
         "users": [
           {
-            "id": "${CLIENT_UUID}",
-            "flow": ""
+            "id": "${CLIENT_UUID}"
           }
         ],
         "decryption": "none"
@@ -438,7 +437,6 @@ JSON
             "${R_SNI}"
           ],
           "privateKey": "${REALITY_PRIV_KEY}",
-          "minClientVer": "1.8.0",
           "shortIds": [
             ""
           ]
