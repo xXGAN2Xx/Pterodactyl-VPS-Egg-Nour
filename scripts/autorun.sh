@@ -200,8 +200,34 @@ CONFIG_PATH="${CONFIG_DIR}/config.json"
 
 mkdir -p "$CONFIG_DIR"
 
+# Ensure TMPDIR exists (fixes mktemp failure in /home/container/.tmp)
+if [ -n "${TMPDIR:-}" ]; then
+    mkdir -p "$TMPDIR" 2>/dev/null || export TMPDIR="/tmp"
+else
+    export TMPDIR="/tmp"
+fi
+mkdir -p "$TMPDIR"
+
 echo "Installing/Updating Xray-core (latest stable)..."
-bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+if ! bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install; then
+    echo "⚠️ Official installer failed (common in containers without full systemd). Falling back to direct binary install..."
+    ARCH_RAW=$(uname -m)
+    case "$ARCH_RAW" in
+        x86_64|amd64) XRAY_ARCH="64" ;;
+        aarch64|arm64) XRAY_ARCH="arm64-v8a" ;;
+        armv7l) XRAY_ARCH="arm32-v7a" ;;
+        i386|i686) XRAY_ARCH="32" ;;
+        *) echo "❌ Unsupported architecture: $ARCH_RAW"; exit 1 ;;
+    esac
+    TMP_ZIP=$(mktemp)
+    curl -fsSL "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-${XRAY_ARCH}.zip" -o "$TMP_ZIP"
+    mkdir -p /usr/local/bin /usr/local/share/xray
+    unzip -o "$TMP_ZIP" xray -d /usr/local/bin/
+    unzip -o "$TMP_ZIP" geoip.dat geosite.dat -d /usr/local/share/xray/ 2>/dev/null || true
+    chmod 755 "$XRAY_BIN"
+    rm -f "$TMP_ZIP"
+fi
+
 if [ ! -x "$XRAY_BIN" ]; then
     echo "❌ Xray binary not found at $XRAY_BIN after installation."
     exit 1
