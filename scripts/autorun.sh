@@ -201,7 +201,7 @@ CONFIG_PATH="${CONFIG_DIR}/config.json"
 mkdir -p "$CONFIG_DIR"
 
 echo "Installing/Updating Xray-core (latest stable)..."
-bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install --without-geodata
+bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
 if [ ! -x "$XRAY_BIN" ]; then
     echo "❌ Xray binary not found at $XRAY_BIN after installation."
     exit 1
@@ -483,7 +483,7 @@ chmod +x "$NRNET_SCRIPT"
 echo " ╔══════════════════════════════════════════╗"
 echo " ║            ✅ SETUP COMPLETE             ║"
 echo " ╠══════════════════════════════════════════╣"
-echo "Script By nour dalal"
+echo "Script By Nour Dalal"
 echo "Done (s)! Run with:"
 echo "bash $NRNET_SCRIPT"
 echo " ╚══════════════════════════════════════════╝"
