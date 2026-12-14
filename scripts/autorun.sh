@@ -175,17 +175,21 @@ CLIENT_UUID="34452b02-3c1f-50ed-8bf0-1d840deafd4e"
 REALITY_PRIV_KEY="WFa3zcWPgdE9t8GvtHg1gKgRdksCs4s9CBjLSfrgEEs"
 REALITY_PUB_KEY="BKquXLXaybmPYfJjwdcAZU8dEIl95jLQ2NbdcKlBH1A"
 
+# Static Gaming-Optimized VLESS Encryption X25519 keypair (native + 0rtt/600s + minimal 35B padding, 0ms extra delay)
+VLESS_DECRYPT="mlkem768x25519plus.native.600s.100-35-35.2KYvaO00lr-QQQjfLG914DWKQYEpjPnNKtqvPusjSko"
+VLESS_ENCRYPT="mlkem768x25519plus.native.0rtt.100-35-35.0-6LfHQ66UdK4ufD82XAaDPTVhBrN3jwmW1tn2Tp-yQ"
+
 if [ "$REALITY_ONLY" -eq 1 ]; then
     echo "---[ Xray VLESS Reality (XHTTP) Only Startup Script ]---"
     echo "✅ Server Mode: VLESS Reality (XHTTP) Only (No HTTP)"
     echo "✅ Static Reality Public Key (pbk): $REALITY_PUB_KEY"
 elif [ "$ENABLE_REALITY" -eq 1 ]; then
     echo "---[ Xray VLESS + TCP HTTP & Reality (XHTTP) Startup Script ]---"
-    echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (VLESS Encryption, Accepts ANY Host) + VLESS Reality (XHTTP)"
+    echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Gaming VLESS Encryption, Accepts ANY Host) + VLESS Reality (XHTTP)"
     echo "✅ Static Reality Public Key (pbk): $REALITY_PUB_KEY"
 else
     echo "---[ Xray VLESS + TCP HTTP Startup Script ]---"
-    echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (VLESS Encryption, Accepts ANY Host)"
+    echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Gaming VLESS Encryption, Accepts ANY Host)"
 fi
 echo "✅ Default Link SNI/Host: $DEFAULT_SNI"
 echo "✅ Static UUID: $CLIENT_UUID"
@@ -193,7 +197,6 @@ echo "✅ Static UUID: $CLIENT_UUID"
 XRAY_BIN="/usr/local/bin/xray"
 CONFIG_DIR="/usr/local/etc/xray"
 CONFIG_PATH="${CONFIG_DIR}/config.json"
-VLESSENC_FILE="${CONFIG_DIR}/.vlessenc"
 
 mkdir -p "$CONFIG_DIR"
 
@@ -204,34 +207,6 @@ if [ ! -x "$XRAY_BIN" ]; then
     exit 1
 fi
 "$XRAY_BIN" version | head -n 1 || true
-
-VLESS_DECRYPT="none"
-VLESS_ENCRYPT="none"
-if [ "$REALITY_ONLY" -eq 0 ]; then
-    if [ -f "$VLESSENC_FILE" ]; then
-        # shellcheck disable=SC1090
-        . "$VLESSENC_FILE"
-    fi
-    if [ -z "${VLESS_DECRYPT:-}" ] || [ -z "${VLESS_ENCRYPT:-}" ] || [ "$VLESS_DECRYPT" = "none" ] || [ "$VLESS_ENCRYPT" = "none" ]; then
-        VLESSENC_OUT=$("$XRAY_BIN" vlessenc 2>/dev/null || true)
-        VLESS_DECRYPT=$(printf '%s\n' "$VLESSENC_OUT" | awk -F'"' '/Authentication: X25519/{f=1} f && /"decryption":/{print $4; exit}')
-        VLESS_ENCRYPT=$(printf '%s\n' "$VLESSENC_OUT" | awk -F'"' '/Authentication: X25519/{f=1} f && /"encryption":/{print $4; exit}')
-        if [ -z "$VLESS_DECRYPT" ] || [ -z "$VLESS_ENCRYPT" ]; then
-            VLESS_DECRYPT=$(printf '%s\n' "$VLESSENC_OUT" | grep -m1 '"decryption":' | sed -E 's/.*"decryption":[[:space:]]*"([^"]+)".*/\1/')
-            VLESS_ENCRYPT=$(printf '%s\n' "$VLESSENC_OUT" | grep -m1 '"encryption":' | sed -E 's/.*"encryption":[[:space:]]*"([^"]+)".*/\1/')
-        fi
-        if [ -n "$VLESS_DECRYPT" ] && [ -n "$VLESS_ENCRYPT" ]; then
-            cat << ENC > "$VLESSENC_FILE"
-VLESS_DECRYPT='${VLESS_DECRYPT}'
-VLESS_ENCRYPT='${VLESS_ENCRYPT}'
-ENC
-            chmod 600 "$VLESSENC_FILE"
-        else
-            VLESS_DECRYPT="none"
-            VLESS_ENCRYPT="none"
-        fi
-    fi
-fi
 
 if [ -z "${SERVER_PORT:-}" ]; then
     if [ "$REALITY_ONLY" -eq 1 ]; then
