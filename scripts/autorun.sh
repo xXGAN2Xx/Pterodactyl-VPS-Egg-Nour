@@ -8,7 +8,7 @@ DEP_LOCK_FILE="/etc/os_deps_installed"
 if [ ! -f "$DEP_LOCK_FILE" ]; then
     echo "--- First Time Setup: Updating & Installing Dependencies ---"
     apt-get update -y
-    apt-get install -y curl wget sudo nano tmate python3-minimal ca-certificates
+    apt-get install -y curl wget sudo nano tmate python3-minimal ca-certificates unzip
     touch "$DEP_LOCK_FILE"
     echo "Dependencies installed."
 else
@@ -47,13 +47,13 @@ is_valid_sni() {
 
 print_usage() {
     echo "Usage: bash $0                                                   (HTTP only)"
-    echo "       bash $0 [count] [port1 sni1 port2 sni2 ...]               (HTTP + Reality)"
-    echo "       bash $0 [count] [shared_sni] [port1 port2 ...]            (HTTP + Reality)"
-    echo "       bash $0 [shared_sni]                                      (HTTP + Reality)"
-    echo "       bash $0 -rl [shared_sni]                                  (Reality only on SERVER_PORT)"
-    echo "       bash $0 -rl [count] [port1 sni1 port2 sni2 ...]           (Reality only: SERVER_PORT + count)"
-    echo "       bash $0 -rl [count] [shared_sni] [port1 port2 ...]        (Reality only: SERVER_PORT + count)"
-    echo "       bash $0 -rl [shared_sni] [count]                          (Reality only: SERVER_PORT + count)"
+    echo "       bash $0 [count] [port1 sni1 port2 sni2 ...]               (HTTP + Reality XHTTP)"
+    echo "       bash $0 [count] [shared_sni] [port1 port2 ...]            (HTTP + Reality XHTTP)"
+    echo "       bash $0 [shared_sni]                                      (HTTP + Reality XHTTP)"
+    echo "       bash $0 -rl [shared_sni]                                  (Reality XHTTP only on SERVER_PORT)"
+    echo "       bash $0 -rl [count] [port1 sni1 port2 sni2 ...]           (Reality XHTTP only: SERVER_PORT + count)"
+    echo "       bash $0 -rl [count] [shared_sni] [port1 port2 ...]        (Reality XHTTP only: SERVER_PORT + count)"
+    echo "       bash $0 -rl [shared_sni] [count]                          (Reality XHTTP only: SERVER_PORT + count)"
     echo "Examples:"
     echo "  bash $0"
     echo "  bash $0 3"
@@ -64,6 +64,60 @@ print_usage() {
     echo "  bash $0 -rl 1"
     echo "  bash $0 -rl 2 25563 playstation.net 8443 www.microsoft.com"
     echo "  bash $0 -rl 2 playstation.net 25563 8443"
+}
+
+install_xray() {
+    local arch xray_arch tmp_dir zip_path download_url
+    arch="$(uname -m)"
+    case "$arch" in
+        i386|i686) xray_arch="32" ;;
+        x86_64|amd64) xray_arch="64" ;;
+        armv6l) xray_arch="arm32-v6" ;;
+        armv7l|armv7|armv8l) xray_arch="arm32-v7a" ;;
+        aarch64|arm64) xray_arch="arm64-v8a" ;;
+        riscv64) xray_arch="riscv64" ;;
+        s390x) xray_arch="s390x" ;;
+        *)
+            echo "❌ Unsupported architecture for Xray-core: $arch"
+            exit 1
+            ;;
+    esac
+
+    if ! command -v unzip >/dev/null 2>&1 && ! python3 -c "import zipfile" >/dev/null 2>&1; then
+        echo "Installing unzip..."
+        apt-get update -y && apt-get install -y unzip
+    fi
+
+    tmp_dir="$(mktemp -d)"
+    zip_path="${tmp_dir}/xray.zip"
+    download_url="https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-${xray_arch}.zip"
+
+    echo "Installing/Updating Xray-core (latest stable for ${xray_arch})..."
+    if ! curl -fsSL -o "$zip_path" "$download_url"; then
+        echo "❌ Failed to download Xray-core from $download_url"
+        rm -rf "$tmp_dir"
+        exit 1
+    fi
+
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -qo "$zip_path" -d "$tmp_dir"
+    else
+        python3 -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$zip_path" "$tmp_dir"
+    fi
+
+    if [ ! -f "${tmp_dir}/xray" ]; then
+        echo "❌ Xray binary not found in archive."
+        rm -rf "$tmp_dir"
+        exit 1
+    fi
+
+    install -m 755 "${tmp_dir}/xray" /usr/local/bin/xray
+    mkdir -p /usr/local/share/xray
+    [ -f "${tmp_dir}/geoip.dat" ] && install -m 644 "${tmp_dir}/geoip.dat" /usr/local/share/xray/geoip.dat
+    [ -f "${tmp_dir}/geosite.dat" ] && install -m 644 "${tmp_dir}/geosite.dat" /usr/local/share/xray/geosite.dat
+    rm -rf "$tmp_dir"
+
+    /usr/local/bin/xray version | head -n 1 || true
 }
 
 POS_ARGS=()
@@ -176,12 +230,12 @@ REALITY_PRIV_KEY="WFa3zcWPgdE9t8GvtHg1gKgRdksCs4s9CBjLSfrgEEs"
 REALITY_PUB_KEY="BKquXLXaybmPYfJjwdcAZU8dEIl95jLQ2NbdcKlBH1A"
 
 if [ "$REALITY_ONLY" -eq 1 ]; then
-    echo "---[ sing-box VLESS Reality Only Startup Script (PRoot) ]---"
-    echo "✅ Server Mode: VLESS Reality Only (No HTTP)"
+    echo "---[ Xray VLESS Reality (XHTTP) Only Startup Script (PRoot) ]---"
+    echo "✅ Server Mode: VLESS Reality (XHTTP) Only (No HTTP)"
     echo "✅ Static Reality Public Key (pbk): $REALITY_PUB_KEY"
 elif [ "$ENABLE_REALITY" -eq 1 ]; then
-    echo "---[ sing-box VLESS + TCP HTTP & Reality Startup Script (PRoot) ]---"
-    echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Accepts ANY Host) + VLESS Reality"
+    echo "---[ sing-box HTTP & Xray VLESS Reality (XHTTP) Startup Script (PRoot) ]---"
+    echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Accepts ANY Host) + VLESS Reality (XHTTP)"
     echo "✅ Static Reality Public Key (pbk): $REALITY_PUB_KEY"
 else
     echo "---[ sing-box VLESS + TCP HTTP Startup Script (PRoot) ]---"
@@ -192,12 +246,21 @@ echo "✅ Static UUID: $CLIENT_UUID"
 
 CONFIG_DIR="/etc/sing-box"
 CONFIG_PATH="${CONFIG_DIR}/config.json"
+XRAY_BIN="/usr/local/bin/xray"
+XRAY_CONFIG_DIR="/etc/xray"
+XRAY_CONFIG_PATH="${XRAY_CONFIG_DIR}/config.json"
 
-mkdir -p "$CONFIG_DIR"
+if [ "$REALITY_ONLY" -eq 0 ]; then
+    mkdir -p "$CONFIG_DIR"
+    echo "Installing/Updating sing-box (latest stable)..."
+    curl -fsSL https://sing-box.app/install.sh | sh
+    sing-box version | head -n 1 || true
+fi
 
-echo "Installing/Updating sing-box (latest stable)..."
-curl -fsSL https://sing-box.app/install.sh | sh
-sing-box version | head -n 1 || true
+if [ "$ENABLE_REALITY" -eq 1 ]; then
+    mkdir -p "$XRAY_CONFIG_DIR"
+    install_xray
+fi
 
 if [ -z "${SERVER_PORT:-}" ]; then
     if [ "$REALITY_ONLY" -eq 1 ]; then
@@ -222,7 +285,7 @@ if [ "$REALITY_ONLY" -eq 1 ]; then
     SERVER_R_SNI="${SHARED_SNI:-$DEFAULT_SNI}"
     REALITY_PORTS+=("$SERVER_PORT")
     REALITY_SNIS+=("$SERVER_R_SNI")
-    echo "✅ Reality (SERVER_PORT) -> Port: $SERVER_PORT | SNI: $SERVER_R_SNI | pbk: $REALITY_PUB_KEY"
+    echo "✅ Reality XHTTP (SERVER_PORT) -> Port: $SERVER_PORT | SNI: $SERVER_R_SNI | pbk: $REALITY_PUB_KEY"
 fi
 
 if [ "$ENABLE_REALITY" -eq 1 ]; then
@@ -241,9 +304,9 @@ if [ "$ENABLE_REALITY" -eq 1 ]; then
         fi
     else
         if [ "$REALITY_ONLY" -eq 1 ]; then
-            echo "✅ Creating $REALITY_COUNT additional Reality inbound(s) (Total: $((REALITY_COUNT + 1)))"
+            echo "✅ Creating $REALITY_COUNT additional Reality XHTTP inbound(s) (Total: $((REALITY_COUNT + 1)))"
         else
-            echo "✅ Creating $REALITY_COUNT Reality inbound(s)"
+            echo "✅ Creating $REALITY_COUNT Reality XHTTP inbound(s)"
         fi
     fi
 
@@ -255,7 +318,7 @@ if [ "$ENABLE_REALITY" -eq 1 ]; then
 
     for (( i=1; i<=REALITY_COUNT; i++ )); do
         echo ""
-        echo "--- Reality Inbound #$i ---"
+        echo "--- Reality XHTTP Inbound #$i ---"
         DEFAULT_R_PORT=""
         if [ "$i" -eq 1 ] && [ "$SERVER_PORT" != "443" ]; then
             DEFAULT_R_PORT="443"
@@ -317,25 +380,19 @@ if [ "$ENABLE_REALITY" -eq 1 ]; then
         REALITY_PORTS+=("$R_PORT")
         REALITY_SNIS+=("$R_SNI")
 
-        echo "✅ Reality #$i -> Port: $R_PORT | SNI: $R_SNI | pbk: $REALITY_PUB_KEY"
+        echo "✅ Reality XHTTP #$i -> Port: $R_PORT | SNI: $R_SNI | pbk: $REALITY_PUB_KEY"
     done
 fi
 
 SERVER_IP=$(curl -fs4 ifconfig.me || curl -fs4 api.ipify.org)
 
-{
-    cat << JSON
+if [ "$REALITY_ONLY" -eq 0 ]; then
+    cat << JSON > "$CONFIG_PATH"
 {
   "log": {
     "disabled": true
   },
   "inbounds": [
-JSON
-
-    FIRST_INBOUND=1
-    if [ "$REALITY_ONLY" -eq 0 ]; then
-        FIRST_INBOUND=0
-        cat << JSON
     {
       "type": "vless",
       "tag": "vless-in",
@@ -351,52 +408,6 @@ JSON
         "host": []
       }
     }
-JSON
-    fi
-
-    if [ "$ENABLE_REALITY" -eq 1 ]; then
-        for (( idx=0; idx<${#REALITY_PORTS[@]}; idx++ )); do
-            R_NUM=$((idx + 1))
-            R_PORT="${REALITY_PORTS[$idx]}"
-            R_SNI="${REALITY_SNIS[$idx]}"
-            COMMA=","
-            if [ "$FIRST_INBOUND" -eq 1 ]; then
-                COMMA=""
-                FIRST_INBOUND=0
-            fi
-            cat << JSON
-    ${COMMA}{
-      "type": "vless",
-      "tag": "vless-reality-${R_NUM}",
-      "listen": "0.0.0.0",
-      "listen_port": ${R_PORT},
-      "users": [
-        {
-          "uuid": "${CLIENT_UUID}",
-          "flow": "xtls-rprx-vision"
-        }
-      ],
-      "tls": {
-        "enabled": true,
-        "server_name": "${R_SNI}",
-        "reality": {
-          "enabled": true,
-          "handshake": {
-            "server": "dl.google.com",
-            "server_port": 443
-          },
-          "private_key": "${REALITY_PRIV_KEY}",
-          "short_id": [
-            ""
-          ]
-        }
-      }
-    }
-JSON
-        done
-    fi
-
-    cat << JSON
   ],
   "outbounds": [
     {
@@ -406,26 +417,121 @@ JSON
   ]
 }
 JSON
-} > "$CONFIG_PATH"
 
-echo "Validating configuration..."
-if ! sing-box check -c "$CONFIG_PATH"; then
-    echo "❌ Config validation failed, aborting."
-    exit 1
+    echo "Validating sing-box configuration..."
+    if ! sing-box check -c "$CONFIG_PATH"; then
+        echo "❌ sing-box config validation failed, aborting."
+        exit 1
+    fi
 fi
 
-echo "Stopping any existing sing-box process..."
+if [ "$ENABLE_REALITY" -eq 1 ]; then
+    {
+        cat << JSON
+{
+  "log": {
+    "loglevel": "none"
+  },
+  "inbounds": [
+JSON
+
+        FIRST_XRAY_INBOUND=1
+        for (( idx=0; idx<${#REALITY_PORTS[@]}; idx++ )); do
+            R_NUM=$((idx + 1))
+            R_PORT="${REALITY_PORTS[$idx]}"
+            R_SNI="${REALITY_SNIS[$idx]}"
+            COMMA=","
+            if [ "$FIRST_XRAY_INBOUND" -eq 1 ]; then
+                COMMA=""
+                FIRST_XRAY_INBOUND=0
+            fi
+            cat << JSON
+    ${COMMA}{
+      "tag": "vless-reality-${R_NUM}",
+      "listen": "0.0.0.0",
+      "port": ${R_PORT},
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "id": "${CLIENT_UUID}",
+            "flow": ""
+          }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "xhttp",
+        "xhttpSettings": {
+          "path": "/",
+          "mode": "auto"
+        },
+        "security": "reality",
+        "realitySettings": {
+          "show": false,
+          "target": "dl.google.com:443",
+          "xver": 0,
+          "serverNames": [
+            "${R_SNI}"
+          ],
+          "privateKey": "${REALITY_PRIV_KEY}",
+          "shortIds": [
+            ""
+          ]
+        }
+      }
+    }
+JSON
+        done
+
+        cat << JSON
+  ],
+  "outbounds": [
+    {
+      "protocol": "freedom",
+      "tag": "direct"
+    }
+  ]
+}
+JSON
+    } > "$XRAY_CONFIG_PATH"
+
+    export XRAY_LOCATION_ASSET=/usr/local/share/xray
+    echo "Validating Xray configuration..."
+    if ! "$XRAY_BIN" run -test -c "$XRAY_CONFIG_PATH"; then
+        echo "❌ Xray config validation failed, aborting."
+        exit 1
+    fi
+fi
+
+echo "Stopping any existing sing-box / xray processes..."
 pkill -f "sing-box run" 2>/dev/null || true
+pkill -f "xray run" 2>/dev/null || true
 sleep 1
 
-echo "Starting sing-box with nohup..."
-nohup sing-box run -c "$CONFIG_PATH" > /dev/null 2>&1 &
-sleep 1
+if [ "$REALITY_ONLY" -eq 0 ]; then
+    echo "Starting sing-box with nohup..."
+    nohup sing-box run -c "$CONFIG_PATH" > /dev/null 2>&1 &
+    sleep 1
 
-if pgrep -f "sing-box run" > /dev/null; then
-    echo "sing-box is up and running in background."
-else
-    echo "⚠️ Process failed to stay alive. Test manually with: sing-box run -c $CONFIG_PATH"
+    if pgrep -f "sing-box run" > /dev/null; then
+        echo "sing-box is up and running in background."
+    else
+        echo "⚠️ sing-box failed to stay alive. Test manually with: sing-box run -c $CONFIG_PATH"
+    fi
+fi
+
+if [ "$ENABLE_REALITY" -eq 1 ]; then
+    echo "Starting xray with nohup..."
+    export XRAY_LOCATION_ASSET=/usr/local/share/xray
+    nohup "$XRAY_BIN" run -c "$XRAY_CONFIG_PATH" > /dev/null 2>&1 &
+    sleep 1
+
+    if pgrep -f "xray run" > /dev/null; then
+        echo "xray is up and running in background."
+    else
+        echo "⚠️ xray failed to stay alive. Test manually with: $XRAY_BIN run -c $XRAY_CONFIG_PATH"
+    fi
 fi
 
 echo ""
@@ -439,7 +545,7 @@ if [ "$ENABLE_REALITY" -eq 1 ]; then
         R_PORT="${REALITY_PORTS[$idx]}"
         R_SNI="${REALITY_SNIS[$idx]}"
         echo ""
-        echo "vless://${CLIENT_UUID}@${SERVER_IP}:${R_PORT}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${R_SNI}&fp=chrome&pbk=${REALITY_PUB_KEY}&type=tcp&headerType=none#Nr-${R_SNI}-${R_PORT}"
+        echo "vless://${CLIENT_UUID}@${SERVER_IP}:${R_PORT}?encryption=none&security=reality&sni=${R_SNI}&fp=chrome&pbk=${REALITY_PUB_KEY}&type=xhttp&path=%2F&mode=auto#Nr-${R_SNI}-${R_PORT}"
     done
 fi
 echo ""
