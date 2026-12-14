@@ -201,7 +201,7 @@ CONFIG_PATH="${CONFIG_DIR}/config.json"
 mkdir -p "$CONFIG_DIR"
 
 echo "Installing/Updating Xray-core (latest stable)..."
-bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install --without-geodata || true
+bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install --without-geodata
 if [ ! -x "$XRAY_BIN" ]; then
     echo "❌ Xray binary not found at $XRAY_BIN after installation."
     exit 1
