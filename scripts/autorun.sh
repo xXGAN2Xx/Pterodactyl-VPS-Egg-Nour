@@ -180,12 +180,12 @@ VLESS_DECRYPT="mlkem768x25519plus.native.600s.100-35-35.2KYvaO00lr-QQQjfLG914DWK
 VLESS_ENCRYPT="mlkem768x25519plus.native.0rtt.100-35-35.0-6LfHQ66UdK4ufD82XAaDPTVhBrN3jwmW1tn2Tp-yQ"
 
 if [ "$REALITY_ONLY" -eq 1 ]; then
-    echo "---[ Xray VLESS Reality (XHTTP) Only Startup Script ]---"
-    echo "✅ Server Mode: VLESS Reality (XHTTP) Only (No HTTP)"
+    echo "---[ Xray VLESS Reality (TCP Vision) Only Startup Script ]---"
+    echo "✅ Server Mode: VLESS Reality (TCP Vision) Only (No HTTP)"
     echo "✅ Static Reality Public Key (pbk): $REALITY_PUB_KEY"
 elif [ "$ENABLE_REALITY" -eq 1 ]; then
-    echo "---[ Xray VLESS + TCP HTTP & Reality (XHTTP) Startup Script ]---"
-    echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Gaming VLESS Encryption, Accepts ANY Host) + VLESS Reality (XHTTP)"
+    echo "---[ Xray VLESS + TCP HTTP & Reality (TCP Vision) Startup Script ]---"
+    echo "✅ Server Mode: VLESS + TCP HTTP/1.1 (Gaming VLESS Encryption, Accepts ANY Host) + VLESS Reality (TCP Vision)"
     echo "✅ Static Reality Public Key (pbk): $REALITY_PUB_KEY"
 else
     echo "---[ Xray VLESS + TCP HTTP Startup Script ]---"
@@ -257,7 +257,7 @@ if [ "$REALITY_ONLY" -eq 1 ]; then
     SERVER_R_SNI="${SHARED_SNI:-$DEFAULT_SNI}"
     REALITY_PORTS+=("$SERVER_PORT")
     REALITY_SNIS+=("$SERVER_R_SNI")
-    echo "✅ Reality XHTTP (SERVER_PORT) -> Port: $SERVER_PORT | SNI: $SERVER_R_SNI | pbk: $REALITY_PUB_KEY"
+    echo "✅ Reality TCP Vision (SERVER_PORT) -> Port: $SERVER_PORT | SNI: $SERVER_R_SNI | pbk: $REALITY_PUB_KEY"
 fi
 
 if [ "$ENABLE_REALITY" -eq 1 ]; then
@@ -276,9 +276,9 @@ if [ "$ENABLE_REALITY" -eq 1 ]; then
         fi
     else
         if [ "$REALITY_ONLY" -eq 1 ]; then
-            echo "✅ Creating $REALITY_COUNT additional Reality XHTTP inbound(s) (Total: $((REALITY_COUNT + 1)))"
+            echo "✅ Creating $REALITY_COUNT additional Reality TCP Vision inbound(s) (Total: $((REALITY_COUNT + 1)))"
         else
-            echo "✅ Creating $REALITY_COUNT Reality XHTTP inbound(s)"
+            echo "✅ Creating $REALITY_COUNT Reality TCP Vision inbound(s)"
         fi
     fi
 
@@ -418,17 +418,14 @@ JSON
       "settings": {
         "users": [
           {
-            "id": "${CLIENT_UUID}"
+            "id": "${CLIENT_UUID}",
+            "flow": "xtls-rprx-vision"
           }
         ],
         "decryption": "none"
       },
       "streamSettings": {
-        "method": "xhttp",
-        "xhttpSettings": {
-          "path": "/",
-          "mode": "auto"
-        },
+        "method": "raw",
         "security": "reality",
         "realitySettings": {
           "show": false,
@@ -494,7 +491,7 @@ if [ "$ENABLE_REALITY" -eq 1 ]; then
         R_PORT="${REALITY_PORTS[$idx]}"
         R_SNI="${REALITY_SNIS[$idx]}"
         echo ""
-        echo "vless://${CLIENT_UUID}@${SERVER_IP}:${R_PORT}?encryption=none&security=reality&sni=${R_SNI}&fp=chrome&pbk=${REALITY_PUB_KEY}&type=xhttp&path=%2F&mode=stream-one#Nr-${R_SNI}-${R_PORT}"
+        echo "vless://${CLIENT_UUID}@${SERVER_IP}:${R_PORT}?encryption=none&security=reality&sni=${R_SNI}&fp=chrome&pbk=${REALITY_PUB_KEY}&type=tcp&flow=xtls-rprx-vision#Nr-${R_SNI}-${R_PORT}"
     done
 fi
 echo ""
