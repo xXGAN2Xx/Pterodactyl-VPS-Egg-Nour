@@ -1,7 +1,7 @@
 #!/bin/bash
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-NRNET_SCRIPT="${SCRIPT_DIR}/nrnet.sh"
+NRNET_SCRIPT="${SCRIPT_DIR}/nrnet"
 
 DEP_LOCK_FILE="/etc/os_deps_installed"
 
@@ -19,6 +19,7 @@ generate_nrnet() {
     local TARGET="$1"
     cat << 'EOF' > "$TARGET"
 #!/bin/bash
+[ -n "$BASH_VERSION" ] || exec bash "$0" "$@"
 
 REALITY_ONLY=0
 ENABLE_REALITY=0
@@ -46,24 +47,24 @@ is_valid_sni() {
 }
 
 print_usage() {
-    echo "Usage: bash $0                                                   (HTTP only)"
-    echo "       bash $0 [count] [port1 sni1 port2 sni2 ...]               (HTTP + Reality)"
-    echo "       bash $0 [count] [shared_sni] [port1 port2 ...]            (HTTP + Reality)"
-    echo "       bash $0 [shared_sni]                                      (HTTP + Reality)"
-    echo "       bash $0 -rl [shared_sni]                                  (Reality only on SERVER_PORT)"
-    echo "       bash $0 -rl [count] [port1 sni1 port2 sni2 ...]           (Reality only: SERVER_PORT + count)"
-    echo "       bash $0 -rl [count] [shared_sni] [port1 port2 ...]        (Reality only: SERVER_PORT + count)"
-    echo "       bash $0 -rl [shared_sni] [count]                          (Reality only: SERVER_PORT + count)"
+    echo "Usage: sh $0                                                   (HTTP only)"
+    echo "       sh $0 [count] [port1 sni1 port2 sni2 ...]               (HTTP + Reality)"
+    echo "       sh $0 [count] [shared_sni] [port1 port2 ...]            (HTTP + Reality)"
+    echo "       sh $0 [shared_sni]                                      (HTTP + Reality)"
+    echo "       sh $0 -rl [shared_sni]                                  (Reality only on SERVER_PORT)"
+    echo "       sh $0 -rl [count] [port1 sni1 port2 sni2 ...]           (Reality only: SERVER_PORT + count)"
+    echo "       sh $0 -rl [count] [shared_sni] [port1 port2 ...]        (Reality only: SERVER_PORT + count)"
+    echo "       sh $0 -rl [shared_sni] [count]                          (Reality only: SERVER_PORT + count)"
     echo "Examples:"
-    echo "  bash $0"
-    echo "  bash $0 3"
-    echo "  bash $0 3 playstation.net"
-    echo "  bash $0 3 25563 playstation.net 8443 www.microsoft.com 2053 www.cloudflare.com"
-    echo "  bash $0 3 playstation.net 25563 8443 2053"
-    echo "  bash $0 -rl"
-    echo "  bash $0 -rl 1"
-    echo "  bash $0 -rl 2 25563 playstation.net 8443 www.microsoft.com"
-    echo "  bash $0 -rl 2 playstation.net 25563 8443"
+    echo "  sh $0"
+    echo "  sh $0 3"
+    echo "  sh $0 3 playstation.net"
+    echo "  sh $0 3 25563 playstation.net 8443 www.microsoft.com 2053 www.cloudflare.com"
+    echo "  sh $0 3 playstation.net 25563 8443 2053"
+    echo "  sh $0 -rl"
+    echo "  sh $0 -rl 1"
+    echo "  sh $0 -rl 2 25563 playstation.net 8443 www.microsoft.com"
+    echo "  sh $0 -rl 2 playstation.net 25563 8443"
 }
 
 POS_ARGS=()
@@ -508,5 +509,5 @@ echo " ║            ✅ SETUP COMPLETE             ║"
 echo " ╠══════════════════════════════════════════╣"
 echo "Script By Nour Dalal"
 echo "Done (s)! Run with:"
-echo "bash $NRNET_SCRIPT"
+echo "sh $NRNET_SCRIPT"
 echo " ╚══════════════════════════════════════════╝"
