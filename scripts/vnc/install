@@ -1,9 +1,9 @@
 #!/bin/sh
 
-if [ -f "/common.sh" ]; then
-    . /common.sh
-elif [ -f "$HOME/common.sh" ]; then
-    . "$HOME/common.sh"
+if [ -f "/common" ]; then
+    . /common
+elif [ -f "$HOME/common" ]; then
+    . "$HOME/common"
 else
     RED='\033[0;31m'
     GREEN='\033[0;32m'
