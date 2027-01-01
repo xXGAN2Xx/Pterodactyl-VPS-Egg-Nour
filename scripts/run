@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # Source common functions and variables
-. /common.sh
+. /common
 
 # Configuration
 HOSTNAME="MyVPS"
@@ -30,9 +30,9 @@ if [ ! -e "/.installed" ]; then
 fi
 
 # Check if the autorun script exists
-if [ ! -e "/autorun.sh" ]; then
-    touch /autorun.sh
-    chmod +x /autorun.sh
+if [ ! -e "/autorun" ]; then
+    touch /autorun
+    chmod +x /autorun
 fi
 
 printf "\033c"
@@ -175,8 +175,8 @@ install_gui() {
         return 1
     fi
     
-    if [ -f "/vnc_install.sh" ]; then
-        sh /vnc_install.sh install
+    if [ -f "/vnc_install" ]; then
+        sh /vnc_install install
     else
         log "ERROR" "GUI installation script not found." "$RED"
         return 1
@@ -1158,7 +1158,7 @@ update_scripts() {
         install_wget
     fi
     log "INFO" "Downloading latest scripts..." "$YELLOW"
-    for f in run.sh common.sh; do
+    for f in run common; do
         if command -v curl > /dev/null 2>&1; then
             curl -fsSL -o "/tmp/$f.new" "$base/$f" || { log "ERROR" "Failed to download $f." "$RED"; return 1; }
         else
@@ -1167,24 +1167,24 @@ update_scripts() {
         # Never replace a working script with a broken download.
         if ! sh -n "/tmp/$f.new"; then
             log "ERROR" "Downloaded $f failed syntax check, keeping current version." "$RED"
-            rm -f /tmp/run.sh.new /tmp/common.sh.new
+            rm -f /tmp/run.new /tmp/common.new
             return 1
         fi
     done
     if command -v curl > /dev/null 2>&1; then
-        curl -fsSL -o /tmp/vnc-install.sh.new "$base/vnc/install.sh" 2>/dev/null
+        curl -fsSL -o /tmp/vnc-install.new "$base/vnc/install" 2>/dev/null
     else
-        wget -q -O /tmp/vnc-install.sh.new "$base/vnc/install.sh" 2>/dev/null
+        wget -q -O /tmp/vnc-install.new "$base/vnc/install" 2>/dev/null
     fi
-    if [ -s /tmp/vnc-install.sh.new ] && sh -n /tmp/vnc-install.sh.new; then
+    if [ -s /tmp/vnc-install.new ] && sh -n /tmp/vnc-install.new; then
         mkdir -p /usr/local/share/vps-egg
-        mv /tmp/vnc-install.sh.new /usr/local/share/vps-egg/vnc-install.sh
+        mv /tmp/vnc-install.new /usr/local/share/vps-egg/vnc-install
     fi
-    cp /run.sh /run.sh.bak 2>/dev/null
-    cp /common.sh /common.sh.bak 2>/dev/null
-    mv /tmp/run.sh.new /run.sh
-    mv /tmp/common.sh.new /common.sh
-    chmod +x /run.sh /common.sh
+    cp /run /run.bak 2>/dev/null
+    cp /common /common.bak 2>/dev/null
+    mv /tmp/run.new /run
+    mv /tmp/common.new /common
+    chmod +x /run /common
     log "SUCCESS" "Scripts updated. Restart the server to use the new version." "$GREEN"
 }
 
@@ -1466,8 +1466,8 @@ print_instructions
 # Print initial command
 printf "${GREEN}root@${HOSTNAME}${NC}:${RED}$(get_formatted_dir)${NC}#\n"
 
-# Execute autorun.sh
-sh "/autorun.sh"
+# Execute autorun
+sh "/autorun"
 
 # Main command loop
 while true; do
