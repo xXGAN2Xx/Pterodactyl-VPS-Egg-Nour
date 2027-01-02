@@ -46,7 +46,6 @@ detect_architecture() {
 
 # Function to print the main banner
 print_main_banner() {
-    printf "\033c"
     printf "\n"
     printf "            ${PURPLE}${BOLD}██╗   ██╗██████╗ ███████╗    ███████╗ ██████╗  ██████╗${NC}\n"
     printf "            ${PURPLE}${BOLD}██║   ██║██╔══██╗██╔════╝    ██╔════╝██╔════╝ ██╔════╝${NC}\n"
