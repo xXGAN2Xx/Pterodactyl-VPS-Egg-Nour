@@ -2,12 +2,6 @@
 # Sleep for 2 seconds to ensure container is ready
 sleep 2
 
-cd /home/container || exit 1
-
-# Make internal Docker IP address available to processes.
-INTERNAL_IP=$(ip route get 1 | awk '{print $NF;exit}')
-export INTERNAL_IP
-
 # Check if already installed
 if [ ! -e "$HOME/.installed" ]; then
     $HOME/usr/local/bin/proot \
