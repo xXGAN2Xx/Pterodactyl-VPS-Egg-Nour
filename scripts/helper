@@ -1,19 +1,5 @@
 #!/bin/sh
 
-ensure_run_script_exists() {
-    # Check if common exists in the container, if not copy it again
-    if [ ! -f "$HOME/common" ]; then
-        cp /common "$HOME/common"
-        chmod +x "$HOME/common"
-    fi
-    
-    # Check if run exists in the container, if not copy it again
-    if [ ! -f "$HOME/run" ]; then
-        cp /run "$HOME/run"
-        chmod +x "$HOME/run"
-    fi
-}
-
 # Parse port configuration
 parse_ports() {
     config_file="$HOME/vps.config"
@@ -72,7 +58,5 @@ exec_proot() {
     --kill-on-exit \
     /bin/sh "/run"
 }
-
-ensure_run_script_exists
 
 exec_proot
