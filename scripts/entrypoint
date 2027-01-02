@@ -1,6 +1,4 @@
 #!/bin/sh
-# Sleep for 2 seconds to ensure container is ready
-sleep 2
 
 # Check if already installed
 if [ ! -e "$HOME/.installed" ]; then
