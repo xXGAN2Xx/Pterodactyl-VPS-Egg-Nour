@@ -1,14 +1,14 @@
 #!/bin/sh
 
 # Check if already installed
-if [ ! -e "$HOME/.installed" ]; then
-    $HOME/usr/local/bin/proot \
-    --rootfs="/" \
-    -0 -w "/root" \
-    -b /dev -b /sys -b /proc \
-    --kill-on-exit \
-    /bin/sh "$HOME/install" || exit 1
-fi
+# if [ ! -e "$HOME/.installed" ]; then
+#     $HOME/usr/local/bin/proot \
+#     --rootfs="/" \
+#     -0 -w "/root" \
+#     -b /dev -b /sys -b /proc \
+#     --kill-on-exit \
+#     /bin/sh "$HOME/install" || exit 1
+# fi
 
 # Run the startup helper script
     $HOME/usr/local/bin/proot \
