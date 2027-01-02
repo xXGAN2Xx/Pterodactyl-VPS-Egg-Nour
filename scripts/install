@@ -326,14 +326,5 @@ else
     fi
 fi
 
-# Copy run, common, and vnc_install to ROOTFS_DIR and make them executable
-cp /common /run "$ROOTFS_DIR"
-chmod +x "$ROOTFS_DIR/common" "$ROOTFS_DIR/run"
-
-if [ -f "/vnc_install" ]; then
-    cp /vnc_install "$ROOTFS_DIR"
-    chmod +x "$ROOTFS_DIR/vnc_install"
-fi
-
 # Trap for cleanup on script exit
 trap cleanup EXIT
